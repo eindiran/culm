@@ -153,7 +153,7 @@ def test_job_problems_cover_filament_checksum_and_limits(
         read_job(sliced_file()), idle_h2s, Limits(max_print_minutes=20, max_filament_grams=10)
     )
     assert limited == [
-        "the print takes 21 minutes, the limit is 20",
+        "the print takes 20.9 minutes, the limit is 20",
         "the print uses 13.85 g of filament, the limit is 10 g",
     ]
     within = Limits(max_print_minutes=21, max_filament_grams=13.85)
