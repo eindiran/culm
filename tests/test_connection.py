@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools import connection
+from culm import connection
 
 
 def test_common_name_reads_the_subject() -> None:

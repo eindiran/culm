@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools import cli
-from bambu_tools.camera import Stream
-from bambu_tools.connection import PrinterError
-from bambu_tools.session import PrinterState
-from bambu_tools.watcher import Event, EventLog, Kind
+from culm import cli
+from culm.camera import Stream
+from culm.connection import PrinterError
+from culm.session import PrinterState
+from culm.watcher import Event, EventLog, Kind
 from fakes import FakeSession, FakeTarget
 
 

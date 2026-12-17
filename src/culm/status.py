@@ -15,14 +15,14 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bambu_tools.connection import (
+from culm.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
     DEFAULT_TIMEOUT_S,
     PrinterError,
     read_access_code,
 )
-from bambu_tools.session import PrinterSession, PrinterState
+from culm.session import PrinterSession, PrinterState
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -107,7 +107,7 @@ def as_document(serial: str, state: PrinterState) -> dict[str, object]:
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="bambu-status",
+        prog="culm-status",
         description="Print the firmware version and status of a Bambu Lab printer on the LAN. "
         "Read-only: it asks the printer to report and sends no other command.",
     )

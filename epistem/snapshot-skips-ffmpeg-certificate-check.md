@@ -1,6 +1,6 @@
 +++
 id = "snapshot-skips-ffmpeg-certificate-check"
-topic = "bambu snapshot runs ffmpeg without its certificate check"
+topic = "culm snapshot runs ffmpeg without its certificate check"
 confidence = "medium"
 assessed = "2026-12-16"
 judged = "950875404aaa7b03"
@@ -19,7 +19,7 @@ provenance = "record"
 id = "ffmpeg-tls-verify-option-differs"
 +++
 
-bambu snapshot runs ffmpeg with its certificate check off: with -tls_verify 0 where that
+culm snapshot runs ffmpeg with its certificate check off: with -tls_verify 0 where that
 ffmpeg has the option, and with nothing where it does not check by itself. The camera
 connection is encrypted but does not prove that the printer is on the other end. The
 command takes the stream's address from a status report it reads over the MQTT session,

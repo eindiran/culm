@@ -1,5 +1,5 @@
 """
-The MCP server (`bambu mcp`) end to end: an in-process MCP client calls its tools, which
+The MCP server (`culm mcp`) end to end: an in-process MCP client calls its tools, which
 run the real commands against fakes of the printer's connections.
 """
 
@@ -14,9 +14,9 @@ import pytest
 from mcp import Client
 from mcp.types import ImageContent, TextContent
 
-from bambu_tools import cli
-from bambu_tools.mcp_server import build
-from bambu_tools.session import PrinterState
+from culm import cli
+from culm.mcp_server import build
+from culm.session import PrinterState
 from fakes import FakeSession, FakeTarget
 
 FRAME = b"\xff\xd8 a camera frame"

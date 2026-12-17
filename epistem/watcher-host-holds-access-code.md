@@ -2,12 +2,14 @@
 id = "watcher-host-holds-access-code"
 topic = "The watcher's host keeps a copy of the printer's access code"
 confidence = "high"
+assessed = "2026-12-17"
+judged = "d17841528c5b1788"
 recheck = "Ask the user whether the choice still holds."
 
 [[stem]]
 provenance = "message"
 who = "the user"
-where = "Claude Code session in bambu-tools, 2026-12-16, asked 'Should I deploy the watcher to embody, with a copy of the access code there?'"
+where = "Claude Code session in culm, 2026-12-16, asked 'Should I deploy the watcher to embody, with a copy of the access code there?'"
 quote = "Yes, deploy it"
 observed = "2026-12-16"
 expires = "2027-01-15"

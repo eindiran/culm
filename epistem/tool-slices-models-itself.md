@@ -2,12 +2,14 @@
 id = "tool-slices-models-itself"
 topic = "The first version of the printing tool slices models itself"
 confidence = "high"
+assessed = "2026-12-17"
+judged = "88a7527ad764949a"
 recheck = "Ask the user whether the choice still holds."
 
 [[stem]]
 provenance = "message"
 who = "the user"
-where = "Claude Code session in bambu-tools, 2026-12-16, design questions for the first version of the printing tool"
+where = "Claude Code session in culm, 2026-12-16, design questions for the first version of the printing tool"
 quote = "Yes, slice too (Recommended)"
 observed = "2026-12-16"
 expires = "2027-01-15"

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bambu_tools.connection import PrinterError
+from culm.connection import PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -174,7 +174,7 @@ def resolve(settings: SlicerSettings) -> Presets:
     if not settings.machine:
         raise PrinterError(
             "no printer preset: pass --machine or set slicer.machine in the config "
-            "(bambu presets machine lists them)"
+            "(culm presets machine lists them)"
         )
     profiles = settings.profiles
     machine = flatten(profiles, "machine", settings.machine)

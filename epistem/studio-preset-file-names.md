@@ -33,5 +33,5 @@ sub_path of its file, in machine_model_list, machine_list, process_list and
 filament_list. A lookup by '<name>.json' misses those presets.
 
 High: read from Bambu Studio 02.09.01.70 in this session. Only filament presets have
-such names in this version. bambu presets filament --machine failed on one of them until
+such names in this version. culm presets filament --machine failed on one of them until
 the lookup went through the index.

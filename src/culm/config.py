@@ -1,9 +1,9 @@
 """
-The user's settings for the `bambu` command, read from a TOML file.
+The user's settings for the `culm` command, read from a TOML file.
 
 ```toml
 host = "printer.example"            # the printer's IP address or hostname
-access_code_file = "~/.config/bambu-tools/access_code"
+access_code_file = "~/.config/culm/access_code"
 ca_file = "/path/to/printer.cer"
 
 [limits]                            # no limit applies until a key is set
@@ -18,9 +18,9 @@ bed_type = "Textured PEI Plate"
 studio_app = "/Applications/BambuStudio.app/Contents"
 
 [watcher]
-data_dir = "~/.local/state/bambu-tools/watcher"         # the event log and camera frames
+data_dir = "~/.local/state/culm/watcher"         # the event log and camera frames
 photo = true                                            # attach the camera frame to a notification
-ntfy_topic_file = "~/.config/bambu-tools/ntfy_topic"    # without the file nothing is sent
+ntfy_topic_file = "~/.config/culm/ntfy_topic"    # without the file nothing is sent
 ntfy_server = "https://ntfy.sh"
 ```
 
@@ -33,12 +33,12 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bambu_tools.connection import DEFAULT_ACCESS_CODE_FILE, DEFAULT_CA_FILE, PrinterError
-from bambu_tools.job import Limits
-from bambu_tools.slicer import DEFAULT_STUDIO_APP, SlicerSettings
-from bambu_tools.watcher import Settings as WatcherSettings
+from culm.connection import DEFAULT_ACCESS_CODE_FILE, DEFAULT_CA_FILE, PrinterError
+from culm.job import Limits
+from culm.slicer import DEFAULT_STUDIO_APP, SlicerSettings
+from culm.watcher import Settings as WatcherSettings
 
-DEFAULT_CONFIG_FILE = Path("~/.config/bambu-tools/config.toml")
+DEFAULT_CONFIG_FILE = Path("~/.config/culm/config.toml")
 
 
 @dataclass(frozen=True)

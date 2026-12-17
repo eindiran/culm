@@ -13,7 +13,7 @@ import ssl
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
-from bambu_tools.connection import DEFAULT_TIMEOUT_S, USERNAME, PrinterError, build_tls_context
+from culm.connection import DEFAULT_TIMEOUT_S, USERNAME, PrinterError, build_tls_context
 
 if TYPE_CHECKING:
     from pathlib import Path

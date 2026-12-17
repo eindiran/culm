@@ -2,11 +2,13 @@
 id = "h2s-ftps-upload-with-usb-drive"
 topic = "Uploading to the H2S file server with a USB drive inserted"
 confidence = "high"
-recheck = "With a USB drive in the printer, BAMBU_HOST set and the access code file in place, run the stems' commands. Each stores a small file in the root and deletes it."
+assessed = "2026-12-17"
+judged = "c92deb14660c2ae6"
+recheck = "With a USB drive in the printer, CULM_HOST set and the access code file in place, run the stems' commands. Each stores a small file in the root and deletes it."
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/ftps_probe.py "$BAMBU_HOST" --upload | grep -E "^(upload|stored|delete)"'
+run = '.venv/bin/python tools/ftps_probe.py "$CULM_HOST" --upload | grep -E "^(upload|stored|delete)"'
 output = '''
 upload: 226 Transfer complete.
 stored: 25 of 25 bytes
@@ -17,7 +19,7 @@ expires = "2027-01-15"
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/ftps_probe.py "$BAMBU_HOST" --upload --no-tls-shutdown | grep -E "^(upload|stored|delete)"'
+run = '.venv/bin/python tools/ftps_probe.py "$CULM_HOST" --upload --no-tls-shutdown | grep -E "^(upload|stored|delete)"'
 output = '''
 upload: failed: 426 Failure reading network stream.
 stored: 25 of 25 bytes
@@ -28,12 +30,12 @@ expires = "2027-01-15"
 
 [[stem]]
 provenance = "command"
-run = ".venv/bin/bambu-status \"$BAMBU_HOST\" --json | jq -c '{sdcard: .status.sdcard}'"
+run = ".venv/bin/culm-status \"$CULM_HOST\" --json | jq -c '{sdcard: .status.sdcard}'"
 output = '''
 {"sdcard":true}
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-17"
+expires = "2027-01-16"
 
 [[stem]]
 provenance = "document"

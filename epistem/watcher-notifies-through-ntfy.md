@@ -2,14 +2,14 @@
 id = "watcher-notifies-through-ntfy"
 topic = "The embody watcher notifies the user through ntfy.sh"
 confidence = "high"
-assessed = "2026-12-16"
-judged = "e302d9ffcacfc908"
+assessed = "2026-12-17"
+judged = "64885851d2cd4260"
 recheck = "Ask the user whether the choice still holds."
 
 [[stem]]
 provenance = "message"
 who = "the user"
-where = "Claude Code session in bambu-tools, 2026-12-16, asked whether the watcher should notify through ntfy.sh after the design draft listed four options"
+where = "Claude Code session in culm, 2026-12-16, asked whether the watcher should notify through ntfy.sh after the design draft listed four options"
 quote = "Yes, ntfy.sh"
 observed = "2026-12-16"
 expires = "2027-01-15"

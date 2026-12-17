@@ -4,9 +4,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Self
 
-from bambu_tools.camera import Stream
-from bambu_tools.job import Limits
-from bambu_tools.session import PrinterState
+from culm.camera import Stream
+from culm.job import Limits
+from culm.session import PrinterState
 
 
 @dataclass

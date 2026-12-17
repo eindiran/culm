@@ -1,7 +1,7 @@
-# bambu-watcher: the `bambu watcher` service, which follows the printer and notifies the
+# culm-watcher: the `culm watcher` service, which follows the printer and notifies the
 # user. scripts/deploy-watcher.sh builds it on the Docker host and runs it with the
-# printer's settings mounted at ~/.config/bambu-tools and the event log's directory at
-# ~/.local/state/bambu-tools/watcher, the places the command looks in by default.
+# printer's settings mounted at ~/.config/culm and the event log's directory at
+# ~/.local/state/culm/watcher, the places the command looks in by default.
 
 FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS base
 
@@ -29,12 +29,12 @@ RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
 # entry in the image's passwd file, so HOME is set here.
 ENV HOME=/home/watcher \
     PYTHONUNBUFFERED=1
-RUN mkdir -p /home/watcher/.config/bambu-tools /home/watcher/.local/state/bambu-tools/watcher \
+RUN mkdir -p /home/watcher/.config/culm /home/watcher/.local/state/culm/watcher \
     && chmod -R a+rwX /home/watcher
 USER 65534:65534
 # The watcher touches the heartbeat file every 30 s while its loop turns, whether or
 # not the printer answers.
 HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
-    CMD ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime(os.path.expanduser('~/.local/state/bambu-tools/watcher/heartbeat')) > 120)"]
-ENTRYPOINT ["tini", "--", "bambu"]
+    CMD ["python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime(os.path.expanduser('~/.local/state/culm/watcher/heartbeat')) > 120)"]
+ENTRYPOINT ["tini", "--", "culm"]
 CMD ["watcher"]

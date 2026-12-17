@@ -2,18 +2,20 @@
 id = "h2s-rtsp-redirects-plain-scheme"
 topic = "The H2S redirects an RTSP request whose URL has the rtsp scheme"
 confidence = "high"
-recheck = "With BAMBU_HOST set to the printer, run the stem command."
+assessed = "2026-12-17"
+judged = "fd45e6240d2ac1bf"
+recheck = "With CULM_HOST set to the printer, run the stem command."
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/camera_probe.py "$BAMBU_HOST" | grep "^OPTIONS"'
+run = '.venv/bin/python tools/camera_probe.py "$CULM_HOST" | grep "^OPTIONS"'
 output = '''
 OPTIONS rtsps://<host>:322/streaming/live/1: RTSP/1.0 200 OK
 OPTIONS rtsp://<host>:322/streaming/live/1: RTSP/1.0 301 Moved Permanently; Location: rtsps://<host>/1
 OPTIONS rtsps://127.0.0.1:5000/streaming/live/1: RTSP/1.0 200 OK
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-17"
+expires = "2027-01-16"
 
 [[stem]]
 provenance = "record"

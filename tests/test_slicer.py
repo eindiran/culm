@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools.connection import PrinterError
-from bambu_tools.slicer import SlicerSettings, flatten, preset_names, resolve, slice_model
+from culm.connection import PrinterError
+from culm.slicer import SlicerSettings, flatten, preset_names, resolve, slice_model
 
 PRESETS = {
     "machine/base.json": {

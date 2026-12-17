@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import paho.mqtt.client as mqtt
 
-from bambu_tools.connection import (
+from culm.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
     MQTT_PORT,

@@ -1,6 +1,6 @@
 """
 The watcher: follows the printer from an always-on machine, logs what each job did and
-notifies the user (`bambu watcher`).
+notifies the user (`culm watcher`).
 
 It sends the printer nothing but requests for its status. `Tracker` turns successive
 status reports into events, `EventLog` keeps them as JSON lines with a camera frame for
@@ -20,17 +20,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from bambu_tools.camera import stream_of
-from bambu_tools.connection import PrinterError
-from bambu_tools.job import IDLE_STATES
-from bambu_tools.notify import NotifyError
+from culm.camera import stream_of
+from culm.connection import PrinterError
+from culm.job import IDLE_STATES
+from culm.notify import NotifyError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from bambu_tools.camera import Camera
-    from bambu_tools.notify import Notifier
-    from bambu_tools.session import PrinterSession
+    from culm.camera import Camera
+    from culm.notify import Notifier
+    from culm.session import PrinterSession
 
 logger = logging.getLogger(__name__)
 
@@ -278,11 +278,11 @@ class EventLog:
 class Settings:
     """How the watcher behaves. The config's `[watcher]` table sets these."""
 
-    data_dir: Path = Path("~/.local/state/bambu-tools/watcher")
+    data_dir: Path = Path("~/.local/state/culm/watcher")
     """Directory of the event log and the camera frames."""
     photo: bool = True
     """Whether a notification carries the camera frame of its event."""
-    ntfy_topic_file: Path = Path("~/.config/bambu-tools/ntfy_topic")
+    ntfy_topic_file: Path = Path("~/.config/culm/ntfy_topic")
     """File with the ntfy topic to notify. Without the file the watcher only logs."""
     ntfy_server: str = "https://ntfy.sh"
     idle_poll_s: float = 300.0

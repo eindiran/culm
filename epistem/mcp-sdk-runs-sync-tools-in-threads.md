@@ -26,7 +26,7 @@ expires = "2027-01-15"
 
 MCPServer in mcp 2.3.0 calls a tool function that is not a coroutine function through
 anyio.to_thread.run_sync, so a tool that blocks, such as wait_job or slice_model, does
-not stop the server from answering other requests. The tools of bambu mcp are plain
+not stop the server from answering other requests. The tools of culm mcp are plain
 functions for that reason.
 
 High: read in the installed package's source in this session. Not checked by timing two

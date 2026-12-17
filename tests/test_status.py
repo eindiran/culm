@@ -1,7 +1,7 @@
 """Tests for the status summary."""
 
-from bambu_tools import status
-from bambu_tools.session import PrinterState
+from culm import status
+from culm.session import PrinterState
 
 
 def test_firmware_version_is_the_ota_module() -> None:

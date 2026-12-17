@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
-from bambu_tools.connection import DEFAULT_TIMEOUT_S, USERNAME, PrinterError
+from culm.connection import DEFAULT_TIMEOUT_S, USERNAME, PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

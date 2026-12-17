@@ -2,18 +2,20 @@
 id = "ffmpeg-tls-verify-option-differs"
 topic = "ffmpeg's certificate option for an RTSP input differs between versions"
 confidence = "high"
-recheck = "Run the stem commands: on this machine, and with WATCHER_HOST set to the Docker host that runs bambu-watcher."
+assessed = "2026-12-17"
+judged = "63c1eec3d81e66fa"
+recheck = "Run the stem commands: on this machine, and with WATCHER_HOST set to the Docker host that runs culm-watcher."
 
 [[stem]]
 provenance = "command"
-run = "ssh -o BatchMode=yes \"$WATCHER_HOST\" 'docker exec bambu-watcher sh -c \"ffmpeg -version | head -1 | cut -d\\\" \\\" -f1-3; ffmpeg -hide_banner -h demuxer=rtsp | grep -c tls_verify; ffmpeg -hide_banner -h protocol=tls | grep tls_verify\"'"
+run = "ssh -o BatchMode=yes \"$WATCHER_HOST\" 'docker exec culm-watcher sh -c \"ffmpeg -version | head -1 | cut -d\\\" \\\" -f1-3; ffmpeg -hide_banner -h demuxer=rtsp | grep -c tls_verify; ffmpeg -hide_banner -h protocol=tls | grep tls_verify\"'"
 output = '''
 ffmpeg version 7.1.6-0+deb13u1
 0
   -tls_verify        <int>        ED......... Verify the peer certificate (from 0 to 1) (default 0)
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-17"
+expires = "2027-01-16"
 
 [[stem]]
 provenance = "command"
@@ -36,7 +38,7 @@ asked, and it reads the printer's camera stream with no such option. ffmpeg 9.0.
 tls_verify on the RTSP input, checks by default, and needs -tls_verify 0 for the same
 stream. Camera.snapshot passes the option only when 'ffmpeg -h demuxer=rtsp' lists it.
 
-High: seen in this session. bambu snapshot failed in the bambu-watcher container with
+High: seen in this session. culm snapshot failed in the culm-watcher container with
 'Option not found' until the option became conditional, and then saved a JPEG frame of
 about 300 KB there, the size of the frames taken on the Mac. Versions between 7.1 and
 9.0 were not run.

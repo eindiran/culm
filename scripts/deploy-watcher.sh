@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Deploy the watcher to a Docker host: copy this tree and the printer's settings there,
-# build the image on the host and replace the bambu-watcher container.
+# build the image on the host and replace the culm-watcher container.
 #
 # Usage: scripts/deploy-watcher.sh USER@HOST
 #
-# The settings come from this machine's bambu config: the printer's address, the access
+# The settings come from this machine's culm config: the printer's address, the access
 # code, Bambu's CA certificates, the ntfy topic and the watcher's photo setting. They
-# land in ~/bambu-watcher/config on the host; the event log is in ~/bambu-watcher/data.
+# land in ~/culm-watcher/config on the host; the event log is in ~/culm-watcher/data.
 set -Eeuo pipefail
 
 target="${1:?usage: scripts/deploy-watcher.sh USER@HOST}"
@@ -18,7 +18,7 @@ while IFS= read -r line; do
     settings+=("${line}")
 done < <(
     "${repo}/.venv/bin/python" - <<'PYTHON'
-from bambu_tools.config import DEFAULT_CONFIG_FILE, load_config
+from culm.config import DEFAULT_CONFIG_FILE, load_config
 
 config = load_config(DEFAULT_CONFIG_FILE.expanduser())
 print(config.host or "")
@@ -35,7 +35,7 @@ topic_file="${settings[3]}"
 photo="${settings[4]}"
 
 if [[ -z "${printer_host}" ]]; then
-    echo "deploy-watcher: no printer address: set host in the bambu config" >&2
+    echo "deploy-watcher: no printer address: set host in the culm config" >&2
     exit 1
 fi
 for file in "${access_code_file}" "${ca_file}"; do
@@ -61,40 +61,48 @@ else
 fi
 cat > "${staging}/config.toml" <<CONFIG
 host = "${printer_host}"
-ca_file = "~/.config/bambu-tools/printer.cer"
+ca_file = "~/.config/culm/printer.cer"
 
 [watcher]
 photo = ${photo}
 CONFIG
 
 echo "deploy-watcher: copying revision ${revision} to ${target}"
-ssh "${target}" 'rm -rf ~/bambu-watcher/src ~/bambu-watcher/config \
-    && mkdir -p ~/bambu-watcher/src ~/bambu-watcher/config ~/bambu-watcher/data \
-    && chmod 700 ~/bambu-watcher/config'
-# The source goes as the files git knows and the new ones it does not ignore.
-git -C "${repo}" ls-files -z --cached --others --exclude-standard -- \
-    pyproject.toml README.md Dockerfile .dockerignore src \
-    | COPYFILE_DISABLE=1 tar --no-xattrs -C "${repo}" --null -T - -czf - \
-    | ssh "${target}" 'tar -xzf - -C ~/bambu-watcher/src'
-scp -q "${staging}"/* "${target}:bambu-watcher/config/"
+ssh "${target}" 'rm -rf ~/culm-watcher/src ~/culm-watcher/config \
+    && mkdir -p ~/culm-watcher/src ~/culm-watcher/config ~/culm-watcher/data \
+    && chmod 700 ~/culm-watcher/config'
+# The source goes as the files git knows and the new ones it does not ignore. git lists a
+# file deleted from the working tree until the deletion is staged, so those are skipped.
+(
+    cd "${repo}"
+    git ls-files -z --cached --others --exclude-standard -- \
+        pyproject.toml README.md Dockerfile .dockerignore src \
+        | while IFS= read -r -d '' file; do
+            if [[ -e "${file}" ]]; then
+                printf '%s\0' "${file}"
+            fi
+        done \
+        | COPYFILE_DISABLE=1 tar --no-xattrs --null -T - -czf -
+) | ssh "${target}" 'tar -xzf - -C ~/culm-watcher/src'
+scp -q "${staging}"/* "${target}:culm-watcher/config/"
 
 echo "deploy-watcher: building the image and starting the container"
 # shellcheck disable=SC2029  # the revision is expanded on this side on purpose
 ssh "${target}" "REVISION='${revision}' bash -s" <<'REMOTE'
 set -Eeuo pipefail
-cd ~/bambu-watcher
-docker build --quiet --label "bambu-watcher.revision=${REVISION}" \
-    -t "bambu-watcher:${REVISION}" -t bambu-watcher:current src
-docker rm -f bambu-watcher > /dev/null 2>&1 || true
-docker run -d --name bambu-watcher --restart unless-stopped \
+cd ~/culm-watcher
+docker build --quiet --label "culm-watcher.revision=${REVISION}" \
+    -t "culm-watcher:${REVISION}" -t culm-watcher:current src
+docker rm -f culm-watcher > /dev/null 2>&1 || true
+docker run -d --name culm-watcher --restart unless-stopped \
     --user "$(id -u):$(id -g)" \
-    -v "${HOME}/bambu-watcher/config:/home/watcher/.config/bambu-tools:ro" \
-    -v "${HOME}/bambu-watcher/data:/home/watcher/.local/state/bambu-tools/watcher" \
-    bambu-watcher:current > /dev/null
+    -v "${HOME}/culm-watcher/config:/home/watcher/.config/culm:ro" \
+    -v "${HOME}/culm-watcher/data:/home/watcher/.local/state/culm/watcher" \
+    culm-watcher:current > /dev/null
 # Images of earlier deploys: other revisions, and builds that lost their tag to this one.
-docker images --format '{{.Repository}}:{{.Tag}}' bambu-watcher \
+docker images --format '{{.Repository}}:{{.Tag}}' culm-watcher \
     | { grep -v -e ':current$' -e ":${REVISION}\$" || true; } \
     | xargs -r docker rmi > /dev/null
-docker image prune --force --filter label=bambu-watcher.revision > /dev/null
-docker ps --filter name=bambu-watcher --format '{{.Names}}: {{.Status}}, image {{.Image}}'
+docker image prune --force --filter label=culm-watcher.revision > /dev/null
+docker ps --filter name=culm-watcher --format '{{.Names}}: {{.Status}}, image {{.Image}}'
 REMOTE

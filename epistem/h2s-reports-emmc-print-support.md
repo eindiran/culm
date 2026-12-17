@@ -2,11 +2,13 @@
 id = "h2s-reports-emmc-print-support"
 topic = "The H2S sets the flag Bambu Studio reads as print from internal storage"
 confidence = "medium"
-recheck = "With BAMBU_HOST set and the access code file in place, run the command stem. To settle the open part, upload a file over TCP port 6000 with no USB drive inserted and start it with a brtc://emmc/ url."
+assessed = "2026-12-17"
+judged = "a792c89458e82610"
+recheck = "With CULM_HOST set and the access code file in place, run the command stem. To settle the open part, upload a file over TCP port 6000 with no USB drive inserted and start it with a brtc://emmc/ url."
 
 [[stem]]
 provenance = "command"
-run = ".venv/bin/bambu-status \"$BAMBU_HOST\" --json | jq -c '.status | {fun2, sdcard}'"
+run = ".venv/bin/culm-status \"$CULM_HOST\" --json | jq -c '.status | {fun2, sdcard}'"
 output = '''
 {"fun2":"1177","sdcard":false}
 '''

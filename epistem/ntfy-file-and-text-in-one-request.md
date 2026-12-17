@@ -2,11 +2,13 @@
 id = "ntfy-file-and-text-in-one-request"
 topic = "ntfy.sh takes a file and its text in one request"
 confidence = "high"
-recheck = "Send a notification with an image through Ntfy.send in src/bambu_tools/notify.py, then read the topic back with curl -s 'https://ntfy.sh/<topic>/json?poll=1'."
+assessed = "2026-12-17"
+judged = "6725051189375be7"
+recheck = "Send a notification with an image through Ntfy.send in src/culm/notify.py, then read the topic back with curl -s 'https://ntfy.sh/<topic>/json?poll=1'."
 
 [[stem]]
 provenance = "measurement"
-instrument = "Ntfy.send from bambu_tools.notify on the Mac, and curl reading https://ntfy.sh/<topic>/json?poll=1"
+instrument = "Ntfy.send from culm.notify on the Mac, and curl reading https://ntfy.sh/<topic>/json?poll=1"
 method = "Sent one text notification and one with a 32x32 gray PNG and a text, then polled the topic"
 value = "both came back as message events with title and text; the second with attachment gray.png, image/png, 120 bytes"
 uncertainty = "none: pass or fail"

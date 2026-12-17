@@ -2,7 +2,7 @@
 
 import json
 
-from bambu_tools.session import PrinterState
+from culm.session import PrinterState
 
 
 def _report(document: dict[str, object]) -> bytes:

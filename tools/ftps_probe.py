@@ -16,7 +16,7 @@ import ssl
 import sys
 from pathlib import Path
 
-from bambu_tools.connection import (
+from culm.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
     USERNAME,
@@ -24,13 +24,13 @@ from bambu_tools.connection import (
     build_tls_context,
     read_access_code,
 )
-from bambu_tools.storage import FTPS_PORT, ImplicitFTPS
+from culm.storage import FTPS_PORT, ImplicitFTPS
 
 TIMEOUT_S = 10.0
 # Directories that clients for other Bambu models read or write.
 KNOWN_DIRECTORIES = ("cache", "model", "timelapse", "ipcam", "logger", "sdcard", "usb")
-UPLOAD_PATH = "/bambu-tools-upload-probe.txt"
-UPLOAD_CONTENT = b"bambu-tools upload probe\n"
+UPLOAD_PATH = "/culm-upload-probe.txt"
+UPLOAD_CONTENT = b"culm upload probe\n"
 # Time allowed for the server to confirm a stored file.
 UPLOAD_TIMEOUT_S = 60.0
 

@@ -1,14 +1,14 @@
 +++
 id = "watcher-run-against-h2s"
-topic = "What of bambu watcher has run against the H2S, ntfy.sh and a Docker host"
+topic = "What of culm watcher has run against the H2S, ntfy.sh and a Docker host"
 confidence = "high"
 assessed = "2026-12-17"
-judged = "e59c86a56adbc479"
-recheck = "Run .venv/bin/bambu watcher --minutes 1 with the printer idle and .venv/bin/bambu watcher --test-notification. After a print, on the watcher's host: docker exec bambu-watcher bambu events."
+judged = "cc035059d4dc3d21"
+recheck = "Run .venv/bin/culm watcher --minutes 1 with the printer idle and .venv/bin/culm watcher --test-notification. After a print, on the watcher's host: docker exec culm-watcher culm events."
 
 [[stem]]
 provenance = "measurement"
-instrument = "Watcher from bambu_tools.watcher on the Mac, with PrinterSession.refresh wrapped to record its results"
+instrument = "Watcher from culm.watcher on the Mac, with PrinterSession.refresh wrapped to record its results"
 method = "Ran the loop for 40 s against the idle printer with idle_poll_s 8 and no notifier"
 value = "4 status requests, all answered; baseline state FINISH; 0 events"
 uncertainty = "one run"
@@ -26,12 +26,12 @@ id = "h2s-idle-sends-no-status"
 
 [[stem]]
 provenance = "command"
-run = "ssh -o BatchMode=yes \"$WATCHER_HOST\" 'docker inspect --format \"{{.State.Status}} {{.State.Health.Status}} {{.HostConfig.RestartPolicy.Name}}\" bambu-watcher'"
+run = "ssh -o BatchMode=yes \"$WATCHER_HOST\" 'docker inspect --format \"{{.State.Status}} {{.State.Health.Status}} {{.HostConfig.RestartPolicy.Name}}\" culm-watcher'"
 output = '''
 running healthy unless-stopped
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-17"
+expires = "2027-01-16"
 
 [[stem]]
 provenance = "record"
@@ -39,7 +39,7 @@ id = "ffmpeg-tls-verify-option-differs"
 
 [[stem]]
 provenance = "command"
-run = "ssh -o BatchMode=yes \"$WATCHER_HOST\" 'docker exec bambu-watcher bambu events --json' | jq -c '.events[] | select(.time | startswith(\"2026-12-17T15:\")) | {time, kind, state, job, print_error, snapshot}'"
+run = "ssh -o BatchMode=yes \"$WATCHER_HOST\" 'docker exec culm-watcher culm events --json' | jq -c '.events[] | select(.time | startswith(\"2026-12-17T15:\")) | {time, kind, state, job, print_error, snapshot}'"
 output = '''
 {"time":"2026-12-17T15:10:26+00:00","kind":"job_started","state":"PREPARE","job":"watcher-test","print_error":0,"snapshot":null}
 {"time":"2026-12-17T15:19:17+00:00","kind":"job_finished","state":"FINISH","job":"watcher-test","print_error":0,"snapshot":"20261217T151917-job_finished.jpg"}
@@ -64,7 +64,7 @@ id = "h2s-preparing-reports-last-jobs-layer"
 
 Against an idle H2S the watcher's loop connected, took the state as its baseline, asked
 for a status report each time its poll interval passed and got every answer, and logged
-no event. Deployed by scripts/deploy-watcher.sh as the bambu-watcher container on a
+no event. Deployed by scripts/deploy-watcher.sh as the culm-watcher container on a
 Docker host on the printer's LAN, it followed one real job: it logged job_started 2 s
 after the print request and job_finished when the printer reported FINISH, saved a
 camera frame of the finished part, and sent the notification with that frame to ntfy.sh,
@@ -73,6 +73,10 @@ stopped or failed job, a print error or health message, and a printer that stops
 answering. The tests cover those with the printer replaced.
 
 High for what ran: a 40 s run on the Mac with the poll interval set to 8 s and no
-notifier, three deploys to the Docker host with status, a snapshot and a test
-notification run through docker exec, and one 9-minute print that the deployed container
-followed. That print's job_started event carried the layer number of the job before it.
+notifier, four deploys to the Docker host with status read through docker exec after
+each, a snapshot and a test notification through docker exec, and one 9-minute print
+that the deployed container followed. The print and the notifications came before the
+command, the container and the config directory were renamed from bambu to culm. Since
+the rename the container has started with notifications on, read the status and saved a
+snapshot, and has sent no notification. That print's job_started event carried the layer
+number of the job before it.

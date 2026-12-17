@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools.config import Config, load_config
-from bambu_tools.connection import PrinterError
-from bambu_tools.job import Limits
+from culm.config import Config, load_config
+from culm.connection import PrinterError
+from culm.job import Limits
 
 
 def test_a_missing_file_gives_the_defaults(tmp_path: Path) -> None:

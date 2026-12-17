@@ -2,11 +2,13 @@
 id = "ffmpeg-rejects-printer-certificate"
 topic = "ffmpeg rejects a Bambu printer's certificate, also with Bambu's CA file"
 confidence = "high"
-recheck = "With BAMBU_HOST set to the printer, run the stem command. A later ffmpeg or OpenSSL may behave differently."
+assessed = "2026-12-17"
+judged = "9ce653bc06f50e74"
+recheck = "With CULM_HOST set to the printer, run the stem command. A later ffmpeg or OpenSSL may behave differently."
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/camera_probe.py "$BAMBU_HOST" | grep -E "^python|^ffprobe"'
+run = '.venv/bin/python tools/camera_probe.py "$CULM_HOST" | grep -E "^python|^ffprobe"'
 output = '''
 python, SSLContext(PROTOCOL_TLS_CLIENT) with the CA file: verified, TLSv1.2
 ffprobe version 9.0.2
@@ -15,8 +17,8 @@ ffprobe, -ca_file: rejected: [tls] error:0A000086:SSL routines::certificate veri
 ffprobe, -ca_file -verifyhost <serial>: rejected: [tls] error:0A000086:SSL routines::certificate verify failed; rtsps://bblp:<code>@<host>:322/streaming/live/1: Input/output error
 ffprobe, -tls_verify 0: stream: h264,High,1680,1080,30/1
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-17"
+expires = "2027-01-16"
 +++
 
 ffmpeg 9.0.2 refuses the TLS connection to an H2S's camera port with 'certificate verify

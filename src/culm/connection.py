@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 MQTT_PORT = 8883
 # The user name on the printer's MQTT broker and its FTPS server.
 USERNAME = "bblp"
-DEFAULT_ACCESS_CODE_FILE = Path("~/.config/bambu-tools/access_code")
+DEFAULT_ACCESS_CODE_FILE = Path("~/.config/culm/access_code")
 # Bambu Studio's copy of the CA certificates that sign printer certificates:
 # epistem/python-context-for-printer-certificate.md
 DEFAULT_CA_FILE = Path("/Applications/BambuStudio.app/Contents/Resources/cert/printer.cer")

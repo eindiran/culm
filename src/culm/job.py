@@ -14,14 +14,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from bambu_tools.connection import PrinterError
-from bambu_tools.status import firmware_module
+from culm.connection import PrinterError
+from culm.status import firmware_module
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from bambu_tools.session import PrinterState
+    from culm.session import PrinterState
 
 # States in which the printer is not working on a job.
 IDLE_STATES = frozenset({"IDLE", "FINISH", "FAILED"})

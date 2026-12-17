@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools.camera import Camera, Stream, stream_of
-from bambu_tools.connection import PrinterError
+from culm.camera import Camera, Stream, stream_of
+from culm.connection import PrinterError
 
 # An access code with characters that mean something in a URL.
 CODE = "p@ss/w:rd"

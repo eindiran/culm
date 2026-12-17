@@ -2,8 +2,8 @@
 id = "h2s-project-file-request"
 topic = "Starting a print on an H2S over MQTT with project_file"
 confidence = "high"
-assessed = "2026-12-16"
-judged = "96f959374141c270"
+assessed = "2026-12-17"
+judged = "97a9c56ce708516d"
 recheck = "With a sliced .gcode.3mf in the root of the printer's USB drive and the bed clear, run tools/print_probe.py <host> start <file name>. It starts a real print; its second line is the printer's reply."
 
 [[stem]]
@@ -59,7 +59,7 @@ observed = "2026-12-16"
 
 [[stem]]
 provenance = "command"
-run = ".venv/bin/bambu-status \"$BAMBU_HOST\" --json | jq -c '.status | {gcode_state, print_type, subtask_name, mc_percent, layer_num, total_layer_num, print_error}'"
+run = ".venv/bin/culm-status \"$CULM_HOST\" --json | jq -c '.status | {gcode_state, print_type, subtask_name, mc_percent, layer_num, total_layer_num, print_error}'"
 output = '''
 {"gcode_state":"FINISH","print_type":"local","subtask_name":"bambu-tools-cube","mc_percent":100,"layer_num":142,"total_layer_num":142,"print_error":0}
 '''
@@ -80,5 +80,5 @@ tried here.
 
 High: the request was sent twice in this session, for a cube sliced in the Bambu Studio
 window. The first print ran to the end, 142 of 142 layers, with no error. The second was
-started with the bambu command and stopped on purpose. Other url forms, a file in a
+started with the culm command and stopped on purpose. Other url forms, a file in a
 subdirectory, a plate other than 1 and an AMS were not tried.

@@ -2,12 +2,14 @@
 id = "job-limits-off-by-default"
 topic = "Per-job limits in the printing tool are off until the user sets them"
 confidence = "high"
+assessed = "2026-12-17"
+judged = "9d54606d8ab24e53"
 recheck = "Ask the user whether the choice still holds."
 
 [[stem]]
 provenance = "message"
 who = "the user"
-where = "Claude Code session in bambu-tools, 2026-12-16, design questions for the first version of the printing tool"
+where = "Claude Code session in culm, 2026-12-16, design questions for the first version of the printing tool"
 quote = "Off until I set them (Recommended)"
 observed = "2026-12-16"
 expires = "2027-01-15"

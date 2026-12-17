@@ -2,12 +2,14 @@
 id = "print-approval-each-print"
 topic = "An agent asks the user before every print it starts"
 confidence = "high"
+assessed = "2026-12-17"
+judged = "e5c15538669e9c1f"
 recheck = "Ask the user whether the rule still holds."
 
 [[stem]]
 provenance = "message"
 who = "the user"
-where = "Claude Code session in bambu-tools, 2026-12-16, asked which approval model the first version should use"
+where = "Claude Code session in culm, 2026-12-16, asked which approval model the first version should use"
 quote = "Ask me each print"
 observed = "2026-12-16"
 expires = "2027-01-15"

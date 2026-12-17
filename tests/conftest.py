@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools.session import PrinterState
+from culm.session import PrinterState
 
 H2S_SETTINGS = {
     "printer_model": "Bambu Lab H2S",

@@ -1,5 +1,5 @@
 """
-The `bambu` command: status, storage, camera, print jobs and the watcher for a Bambu Lab
+The `culm` command: status, storage, camera, print jobs and the watcher for a Bambu Lab
 printer on the LAN.
 
 Each command prints lines for a person, or one JSON document with `--json`. The exit
@@ -23,10 +23,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
-from bambu_tools.camera import Camera, stream_of
-from bambu_tools.config import DEFAULT_CONFIG_FILE, Config, load_config
-from bambu_tools.connection import DEFAULT_TIMEOUT_S, PrinterError, read_access_code
-from bambu_tools.job import (
+from culm.camera import Camera, stream_of
+from culm.config import DEFAULT_CONFIG_FILE, Config, load_config
+from culm.connection import DEFAULT_TIMEOUT_S, PrinterError, read_access_code
+from culm.job import (
     IDLE_STATES,
     Limits,
     PrintJob,
@@ -36,9 +36,9 @@ from bambu_tools.job import (
     read_job,
     slice_problems,
 )
-from bambu_tools.notify import NotifyError, Ntfy, read_topic
-from bambu_tools.session import PrinterSession
-from bambu_tools.slicer import (
+from culm.notify import NotifyError, Ntfy, read_topic
+from culm.session import PrinterSession
+from culm.slicer import (
     KINDS,
     SLICE_TIMEOUT_S,
     SLICED_SUFFIX,
@@ -46,15 +46,15 @@ from bambu_tools.slicer import (
     preset_names,
     slice_model,
 )
-from bambu_tools.status import as_document, summarize
-from bambu_tools.storage import Storage, check_name
-from bambu_tools.watcher import EventLog, Watcher
-from bambu_tools.watcher import Settings as WatcherSettings
+from culm.status import as_document, summarize
+from culm.storage import Storage, check_name
+from culm.watcher import EventLog, Watcher
+from culm.watcher import Settings as WatcherSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-HOST_VARIABLE = "BAMBU_HOST"
+HOST_VARIABLE = "CULM_HOST"
 # Status fields whose changes `watch` prints.
 _WATCHED = ("gcode_state", "stg_cur", "layer_num", "print_error")
 
@@ -272,12 +272,12 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
         if args.test_notification:
             if notifier is None:
                 raise PrinterError(f"no ntfy topic: put one in {settings.ntfy_topic_file}")
-            notifier.send("bambu watcher test", "Notifications from the watcher arrive here.")
+            notifier.send("culm watcher test", "Notifications from the watcher arrive here.")
             return Result(0, {"sent": True}, ["sent a test notification"])
     except NotifyError as e:
         raise PrinterError(str(e)) from e
     # The events are logged as they happen, which a long run needs to show.
-    logging.getLogger("bambu_tools").setLevel(min(logging.INFO, logging.getLogger().level))
+    logging.getLogger("culm").setLevel(min(logging.INFO, logging.getLogger().level))
     if notifier is None:
         logging.getLogger(__name__).warning(
             "no ntfy topic in %s: events are logged and not sent", settings.ntfy_topic_file
@@ -364,9 +364,9 @@ def serve_mcp(args: argparse.Namespace, _config: Config) -> Result:
     """Serve the commands as MCP tools on stdin and stdout until the client disconnects."""
     try:
         # Imported here: the module needs the optional mcp package, and it imports this one.
-        from bambu_tools import mcp_server  # noqa: PLC0415
+        from culm import mcp_server  # noqa: PLC0415
     except ImportError as e:
-        raise PrinterError(f"bambu mcp needs the mcp extra (pip install -e '.[mcp]'): {e}") from e
+        raise PrinterError(f"culm mcp needs the mcp extra (pip install -e '.[mcp]'): {e}") from e
     common = [f"--config={args.config}", f"--timeout={args.timeout}"]
     if args.host:
         common.append(f"--host={args.host}")
@@ -392,7 +392,7 @@ def _parser(
     common.add_argument("-v", "--verbose", action="store_true", help="log debug messages")
 
     # The parsers of the commands are of the same class as this one.
-    parser = parser_class(prog="bambu", description=__doc__)
+    parser = parser_class(prog="culm", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
     def add(

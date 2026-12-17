@@ -2,16 +2,18 @@
 id = "h2s-signature-required-flag"
 topic = "The status flag that says an H2S wants signed MQTT commands"
 confidence = "medium"
-recheck = "With BAMBU_HOST set and the access code file in place, run the command stem and test the value against 0x20000000. Read it again with Developer Mode off to confirm the bit's meaning."
+assessed = "2026-12-17"
+judged = "f80408c9ccb7e3f2"
+recheck = "With CULM_HOST set and the access code file in place, run the command stem and test the value against 0x20000000. Read it again with Developer Mode off to confirm the bit's meaning."
 
 [[stem]]
 provenance = "command"
-run = ".venv/bin/bambu-status \"$BAMBU_HOST\" --json | jq -r '.status.fun'"
+run = ".venv/bin/culm-status \"$CULM_HOST\" --json | jq -r '.status.fun'"
 output = '''
 4035FF18FFF9CB3
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-17"
+expires = "2027-01-16"
 
 [[stem]]
 provenance = "document"

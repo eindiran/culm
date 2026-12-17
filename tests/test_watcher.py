@@ -11,10 +11,10 @@ from typing import Self
 
 import pytest
 
-from bambu_tools.connection import PrinterError
-from bambu_tools.notify import NotifyError
-from bambu_tools.session import PrinterState
-from bambu_tools.watcher import Event, EventLog, Kind, Settings, Tracker, Watcher
+from culm.connection import PrinterError
+from culm.notify import NotifyError
+from culm.session import PrinterState
+from culm.watcher import Event, EventLog, Kind, Settings, Tracker, Watcher
 from fakes import FakeCamera
 
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)

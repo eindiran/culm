@@ -1,5 +1,5 @@
 """
-MCP server for AI agents (`bambu mcp`): the commands of the `bambu` CLI as tools over stdio.
+MCP server for AI agents (`culm mcp`): the commands of the `culm` CLI as tools over stdio.
 
 Each tool runs one CLI command in this process and returns its JSON document with `ok`,
 which is false where the command would exit 1. A command that cannot run becomes a tool
@@ -19,10 +19,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from bambu_tools import cli
-from bambu_tools.connection import PrinterError
-from bambu_tools.job import IDLE_STATES, external_spool
-from bambu_tools.status import firmware_module
+from culm import cli
+from culm.connection import PrinterError
+from culm.job import IDLE_STATES, external_spool
+from culm.status import firmware_module
 
 # Longest one tool call waits for a job (seconds). Assumed to be under the clients' tool
 # timeouts: epistem/mcp-wait-cap-under-client-timeout.md
@@ -44,7 +44,7 @@ _STATUS_FIELDS = (
 )
 
 _INSTRUCTIONS = """\
-Drives a Bambu Lab printer on the LAN with the commands of the bambu CLI. File arguments
+Drives a Bambu Lab printer on the LAN with the commands of the culm CLI. File arguments
 are absolute paths on the machine this server runs on.
 
 To print a model: slice_model, check_file, snapshot to see the bed, then ask the user.
@@ -275,7 +275,7 @@ class _Tools:
 
 def build(common: Sequence[str] = ()) -> MCPServer:
     """The MCP server; `serve` runs it on stdio, tests connect to it in process."""
-    server = MCPServer("bambu-tools", version=version("bambu-tools"), instructions=_INSTRUCTIONS)
+    server = MCPServer("culm", version=version("culm"), instructions=_INSTRUCTIONS)
     tools = _Tools(common)
     for name, fn in vars(_Tools).items():
         if options := getattr(fn, "_tool_options", None):

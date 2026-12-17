@@ -2,11 +2,13 @@
 id = "h2s-ftps-root-empty-without-usb"
 topic = "What the H2S file server shows with no USB drive inserted"
 confidence = "high"
-recheck = "Take the USB drive out of the printer first. With BAMBU_HOST set to the printer's address and the access code file in place, run the stems' commands. The last one tries to store a small file and deletes it if the server takes it."
+assessed = "2026-12-17"
+judged = "1c13950fe85c5953"
+recheck = "Take the USB drive out of the printer first. With CULM_HOST set to the printer's address and the access code file in place, run the stems' commands. The last one tries to store a small file and deletes it if the server takes it."
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/ftps_probe.py "$BAMBU_HOST"'
+run = '.venv/bin/python tools/ftps_probe.py "$CULM_HOST"'
 output = '''
 server: 220 (vsFTPd 3.0.5)
 tls: TLSv1.2, chain verified
@@ -19,7 +21,7 @@ expires = "2027-01-15"
 
 [[stem]]
 provenance = "command"
-run = ".venv/bin/bambu-status \"$BAMBU_HOST\" --json | jq -c '{sdcard: .status.sdcard}'"
+run = ".venv/bin/culm-status \"$CULM_HOST\" --json | jq -c '{sdcard: .status.sdcard}'"
 output = '''
 {"sdcard":false}
 '''
@@ -28,7 +30,7 @@ expires = "2027-01-15"
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/ftps_probe.py "$BAMBU_HOST" --upload | grep "^upload"'
+run = '.venv/bin/python tools/ftps_probe.py "$CULM_HOST" --upload | grep "^upload"'
 output = '''
 upload: refused: 553 Could not create file.
 '''

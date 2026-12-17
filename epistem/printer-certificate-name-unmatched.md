@@ -2,19 +2,21 @@
 id = "printer-certificate-name-unmatched"
 topic = "A Bambu printer's certificate name and Python's name check"
 confidence = "high"
-recheck = "With BAMBU_HOST set to a printer's address, run the stem's command."
+assessed = "2026-12-17"
+judged = "7976bd2f27681d09"
+recheck = "With CULM_HOST set to a printer's address, run the stem's command."
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/tls_probe.py "$BAMBU_HOST" | grep -E "^python|subjectAltName|common name"'
+run = '.venv/bin/python tools/tls_probe.py "$CULM_HOST" | grep -E "^python|subjectAltName|common name"'
 output = '''
 python: 3.15
 subjectAltName: absent
 common name: 15 characters
 SSLContext(PROTOCOL_TLS_CLIENT), name check against the common name: rejected: Hostname mismatch, certificate is not valid for '<common name>'.
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-17"
+expires = "2027-01-16"
 
 [[stem]]
 provenance = "record"

@@ -17,8 +17,8 @@ import sys
 from pathlib import Path
 from urllib.parse import quote
 
-from bambu_tools.camera import RTSPS_PORT
-from bambu_tools.connection import (
+from culm.camera import RTSPS_PORT
+from culm.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
     USERNAME,

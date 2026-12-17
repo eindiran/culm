@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools.connection import PrinterError
-from bambu_tools.job import Limits, job_problems, printer_problems, project_file_request, read_job
-from bambu_tools.session import PrinterState
+from culm.connection import PrinterError
+from culm.job import Limits, job_problems, printer_problems, project_file_request, read_job
+from culm.session import PrinterState
 
 
 def test_read_job_takes_settings_and_plate_information(sliced_file: Callable[..., Path]) -> None:

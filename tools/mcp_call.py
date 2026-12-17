@@ -1,7 +1,7 @@
 """
-Call one tool of `bambu mcp` from the shell, for manual testing of the MCP server.
+Call one tool of `culm mcp` from the shell, for manual testing of the MCP server.
 
-Starts this checkout's `bambu mcp` as a stdio MCP server, calls TOOL with the JSON object
+Starts this checkout's `culm mcp` as a stdio MCP server, calls TOOL with the JSON object
 ARGS and prints the result: structured content as JSON, text as it is, and an image as
 its type and size (`--save-image` writes it to a file). A tool error prints its text on
 stderr and exits 1. `--list` prints each tool's name, annotations and parameters.
@@ -33,7 +33,7 @@ def _parse() -> argparse.Namespace:
     parser.add_argument("args", nargs="?", default="{}", help="tool arguments as a JSON object")
     parser.add_argument("--list", action="store_true", help="list the tools")
     parser.add_argument("--save-image", type=Path, help="write a returned image to this file")
-    parser.add_argument("--host", help="printer address for bambu mcp (default: its config)")
+    parser.add_argument("--host", help="printer address for culm mcp (default: its config)")
     args = parser.parse_args()
     if not args.list and not args.tool:
         parser.error("give TOOL or --list")
@@ -41,7 +41,7 @@ def _parse() -> argparse.Namespace:
 
 
 async def _main(args: argparse.Namespace) -> int:
-    server = ["-m", "bambu_tools.cli", "mcp", *([f"--host={args.host}"] if args.host else [])]
+    server = ["-m", "culm.cli", "mcp", *([f"--host={args.host}"] if args.host else [])]
     async with Client(StdioServerParameters(command=sys.executable, args=server)) as client:
         if args.list:
             for tool in (await client.list_tools()).tools:
@@ -77,5 +77,5 @@ if __name__ == "__main__":
         leaf: BaseException = group
         while isinstance(leaf, BaseExceptionGroup):
             leaf = leaf.exceptions[0]
-        print(f"mcp_call: bambu mcp stopped: {leaf}", file=sys.stderr)
+        print(f"mcp_call: culm mcp stopped: {leaf}", file=sys.stderr)
         sys.exit(1)

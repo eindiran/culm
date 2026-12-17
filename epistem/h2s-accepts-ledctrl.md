@@ -2,11 +2,13 @@
 id = "h2s-accepts-ledctrl"
 topic = "An H2S in Developer Mode accepts ledctrl from an MQTT client"
 confidence = "high"
-recheck = "With BAMBU_HOST set to the printer's address and the access code file in place, run the stem's command. It switches the chamber light and switches it back."
+assessed = "2026-12-17"
+judged = "9d5d985ccebe6176"
+recheck = "With CULM_HOST set to the printer's address and the access code file in place, run the stem's command. It switches the chamber light and switches it back."
 
 [[stem]]
 provenance = "command"
-run = '.venv/bin/python tools/light_probe.py "$BAMBU_HOST"'
+run = '.venv/bin/python tools/light_probe.py "$CULM_HOST"'
 output = '''
 chamber_light reported: on
 ledctrl off -> reply: result=success; chamber_light reported: off

@@ -2,11 +2,13 @@
 id = "h2s-serves-several-mqtt-clients"
 topic = "An H2S serves several MQTT clients at once"
 confidence = "high"
+assessed = "2026-12-17"
+judged = "ba6fc3ebc4738e16"
 recheck = "Open a PrinterSession to the printer, open a second one, close it, and ask for a full report on the first with a pushall request."
 
 [[stem]]
 provenance = "measurement"
-instrument = "PrinterSession from bambu_tools.session, three instances in one Python process on the Mac"
+instrument = "PrinterSession from culm.session, three instances in one Python process on the Mac"
 method = "Cleared each session's status, sent pushall on it and waited 10 s for gcode_state: on the first session with a second open, on the second, on the first after the second closed, and with three open"
 value = "a full report arrived on every session each time"
 uncertainty = "none: each check is pass or fail"

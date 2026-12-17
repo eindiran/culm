@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from bambu_tools.notify import NotifyError, Ntfy, read_topic
+from culm.notify import NotifyError, Ntfy, read_topic
 
-TOPIC = "bambu-Zm9vYmFy_1"
+TOPIC = "culm-Zm9vYmFy_1"
 
 
 class Recorder(http.server.HTTPServer):
