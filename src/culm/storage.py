@@ -142,6 +142,8 @@ class Storage:
             except ftplib.error_perm:
                 # SIZE fails on a directory.
                 continue
+            except (ftplib.Error, OSError) as e:
+                raise PrinterError(f"cannot list the printer's storage: {e}") from e
             if size is not None:
                 found.append(StoredFile(name, size))
         return found
