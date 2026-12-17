@@ -17,6 +17,9 @@ from culm.session import PrinterSession, PrinterState
 
 # A report message, as the printer sends it.
 type Report = dict[str, dict[str, object]]
+# paho's MQTT_ERR_NO_CONN.
+NO_CONNECTION = 4
+PAUSED: Report = {"print": {"command": "pause", "result": "SUCCESS"}}
 
 FIRMWARE: Report = {
     "info": {"command": "get_version", "module": [{"name": "ota", "sw_ver": "1.2"}]}
@@ -80,12 +83,20 @@ class FakeBroker:
     """
     Stands in for paho's client: it accepts or refuses the login and answers each request
     with the next list of reports scripted for its command.
+
+    While `connected` is false it drops what is published, as paho does. With
+    `comes_back` the connection returns right after the first request it dropped.
     """
 
     refuses_login: bool = False
+    connected: bool = True
+    comes_back: bool = False
     answers: dict[str, list[list[Report]]] = field(default_factory=dict)
+    received: list[str] = field(default_factory=list)
+    """
+    What reached the broker, in order: SUBSCRIBE, or the command of a request.
+    """
     requests: list[dict[str, object]] = field(default_factory=list)
-    subscribed: list[str] = field(default_factory=list)
     on_connect: Callable[..., None] | None = None
     on_message: Callable[..., None] | None = None
 
@@ -99,8 +110,7 @@ class FakeBroker:
         return None
 
     def loop_start(self) -> None:
-        assert self.on_connect is not None
-        self.on_connect(self, None, None, SimpleNamespace(is_failure=self.refuses_login), None)
+        self.login()
 
     def loop_stop(self) -> None:
         return None
@@ -108,16 +118,36 @@ class FakeBroker:
     def disconnect(self) -> None:
         return None
 
-    def subscribe(self, topic: str) -> None:
-        self.subscribed.append(topic)
+    def login(self) -> None:
+        """
+        Answer a login, as the broker does on the first connection and on each later one.
+        """
+        self.connected = True
+        assert self.on_connect is not None
+        self.on_connect(self, None, None, SimpleNamespace(is_failure=self.refuses_login), None)
 
-    def publish(self, _topic: str, payload: str) -> None:
+    def deliver(self, document: Report) -> None:
+        """
+        Send one report to the session.
+        """
+        assert self.on_message is not None
+        self.on_message(self, None, SimpleNamespace(payload=_report(document)))
+
+    def subscribe(self, _topic: str) -> None:
+        self.received.append("SUBSCRIBE")
+
+    def publish(self, _topic: str, payload: str) -> SimpleNamespace:
+        if not self.connected:
+            if self.comes_back:
+                self.login()
+            return SimpleNamespace(rc=NO_CONNECTION)
         [request] = json.loads(payload).values()
         self.requests.append(request)
+        self.received.append(request["command"])
         scripted = self.answers.get(request["command"], [])
-        assert self.on_message is not None
         for document in scripted.pop(0) if scripted else []:
-            self.on_message(self, None, SimpleNamespace(payload=_report(document)))
+            self.deliver(document)
+        return SimpleNamespace(rc=0)
 
 
 @pytest.fixture
@@ -139,8 +169,7 @@ def _session(timeout_s: float = 0.05) -> PrinterSession:
 def test_a_session_subscribes_and_asks_for_firmware_and_status(broker: FakeBroker) -> None:
     with _session() as session:
         state = session.wait_for_state()
-    assert broker.subscribed == ["device/SERIAL/report"]
-    assert [request["command"] for request in broker.requests] == ["get_version", "pushall"]
+    assert broker.received == ["SUBSCRIBE", "get_version", "pushall"]
     assert (state.modules, state.status["subtask_name"]) == (FIRMWARE["info"]["module"], "cube")
 
 
@@ -172,9 +201,48 @@ def test_refresh_keeps_the_status_whole_when_a_partial_report_comes_first(
 
 
 def test_a_command_returns_the_printers_reply_or_none(broker: FakeBroker) -> None:
-    broker.answers["pause"] = [[{"print": {"command": "pause", "result": "SUCCESS"}}]]
+    broker.answers["pause"] = [[PAUSED]]
     with _session() as session:
         session.wait_for_state()
         assert session.command("print", "pause", param="") == {"result": "SUCCESS"}
         assert session.command("print", "pause", param="") is None
     assert broker.requests[-1] == {"sequence_id": "0", "command": "pause", "param": ""}
+
+
+def test_a_command_is_not_answered_by_a_reply_that_was_already_on_its_way(
+    broker: FakeBroker,
+) -> None:
+    broker.answers["pause"] = [[PAUSED]]
+    with _session() as session:
+        session.wait_for_state()
+        broker.deliver({"print": {"command": "pause", "result": "FAIL"}})
+        assert session.command("print", "pause", param="") == {"result": "SUCCESS"}
+
+
+def test_a_command_goes_out_after_a_returned_connection_is_subscribed_again(
+    broker: FakeBroker,
+) -> None:
+    broker.answers["pause"] = [[PAUSED]]
+    with _session() as session:
+        session.wait_for_state()
+        broker.login()
+        assert session.command("print", "pause", param="") == {"result": "SUCCESS"}
+    assert broker.received[3:] == ["SUBSCRIBE", "get_version", "pushall", "pause"]
+
+
+@pytest.mark.parametrize("comes_back", [True, False])
+def test_a_command_over_a_connection_that_is_down_is_sent_later_or_reported(
+    broker: FakeBroker, comes_back: bool
+) -> None:
+    broker.answers["pause"] = [[PAUSED]]
+    with _session() as session:
+        session.wait_for_state()
+        broker.connected, broker.comes_back = False, comes_back
+        if comes_back:
+            assert session.command("print", "pause", param="") == {"result": "SUCCESS"}
+        else:
+            with pytest.raises(PrinterError, match="the request was not sent"):
+                session.command("print", "pause", param="")
+            with pytest.raises(PrinterError, match="the request was not sent"):
+                session.refresh()
+    assert broker.received.count("pause") == comes_back

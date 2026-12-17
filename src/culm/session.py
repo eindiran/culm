@@ -125,6 +125,8 @@ class PrinterSession:
             raise PrinterError(f"the certificate at {host} names another serial number")
         self.state = PrinterState()
         self._timeout_s = timeout_s
+        # How often the broker has accepted the login: once, and once more per reconnect.
+        self._logins = 0
         self._events: queue.Queue[ReasonCode | bytes] = queue.Queue()
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         self._client.username_pw_set(USERNAME, access_code)
@@ -172,11 +174,28 @@ class PrinterSession:
         self._client.disconnect()
         self._client.loop_stop()
 
+    def _publish(self, payload: Mapping[str, object]) -> bool:
+        """
+        Publish one request. False when the connection is down, and nothing was sent.
+        """
+        sent = self._client.publish(f"device/{self.serial}/request", json.dumps(payload))
+        return sent.rc == mqtt.MQTT_ERR_SUCCESS
+
     def request(self, payload: Mapping[str, object]) -> None:
         """
         Publish one request to the printer.
+
+        What the printer sent is handled first, so a connection that came back is
+        subscribed again before the request goes out. Raises `PrinterError` when the
+        connection is down and does not come back in time: paho drops what is published
+        over a connection that is down.
         """
-        self._client.publish(f"device/{self.serial}/request", json.dumps(payload))
+        self.wait(lambda: False, 0)
+        if self._publish(payload):
+            return
+        logins = self._logins
+        if not self.wait(lambda: self._logins > logins) or not self._publish(payload):
+            raise PrinterError("the connection to the printer is down: the request was not sent")
 
     def wait(self, done: Callable[[], bool], timeout_s: float | None = None) -> bool:
         """
@@ -198,8 +217,9 @@ class PrinterSession:
                 )
             else:
                 self._client.subscribe(f"device/{self.serial}/report")
-                self.request(_GET_VERSION)
-                self.request(_PUSH_ALL)
+                self._publish(_GET_VERSION)
+                self._publish(_PUSH_ALL)
+                self._logins += 1
         return True
 
     def wait_for_state(self) -> PrinterState:
@@ -232,7 +252,10 @@ class PrinterSession:
         Publish the command `name` under `section` and return the printer's reply.
 
         None when no reply arrives in time. `fields` may carry its own `sequence_id`.
+        Raises `PrinterError` when the command could not be sent.
         """
+        # A reply that is still queued answers an earlier request of this name.
+        self.wait(lambda: False, 0)
         self.state.replies.pop(name, None)
         self.request({section: {"sequence_id": "0", "command": name, **fields}})
         self.wait(lambda: name in self.state.replies)
