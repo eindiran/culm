@@ -2,11 +2,13 @@
 Tests for reading a sliced file and for the checks that guard a print start.
 """
 
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from culm import job as job_module
 from culm.connection import PrinterError
 from culm.job import Limits, job_problems, printer_problems, project_file_request, read_job
 from culm.session import PrinterState
@@ -31,6 +33,32 @@ def test_read_job_refuses_a_file_that_is_not_sliced(
         read_job(plain)
     with pytest.raises(PrinterError, match="plate 2"):
         read_job(sliced_file(), plate=2)
+
+
+def test_read_job_reads_a_gcode_longer_than_one_piece(
+    sliced_file: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole = read_job(sliced_file())
+    # Small enough that every line of the config block spans several pieces.
+    monkeypatch.setattr(job_module, "_CHUNK_BYTES", 7)
+    assert read_job(sliced_file()) == whole
+    assert whole.md5_matches
+
+
+def test_read_job_reports_a_damaged_archive(
+    tmp_path: Path, sliced_file: Callable[..., Path]
+) -> None:
+    damaged = tmp_path / "damaged.gcode.3mf"
+    gcode = b"; CONFIG_BLOCK_START\n" + b"G1 X1 Y1\n" * 5000
+    with zipfile.ZipFile(damaged, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("Metadata/plate_1.gcode", gcode)
+        archive.writestr("Metadata/slice_info.config", "<config/>")
+    content = bytearray(damaged.read_bytes())
+    # Inside the compressed G-code, past the member's header.
+    content[60:80] = bytes(20)
+    damaged.write_bytes(content)
+    with pytest.raises(PrinterError, match="cannot read"):
+        read_job(damaged)
 
 
 def test_a_matching_job_on_an_idle_printer_has_no_problems(

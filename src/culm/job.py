@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import zipfile
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+import zlib
+from dataclasses import dataclass, field
+from typing import IO, TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
 from culm.connection import PrinterError
@@ -34,6 +35,8 @@ _SIGNATURE_REQUIRED = 0x20000000
 # How the start G-code begins when the slicer got presets without their parents:
 # epistem/studio-cli-ignores-preset-inheritance.md
 _GENERIC_START_GCODE = "G28 ; home all axes"
+# How much of the G-code is read at a time.
+_CHUNK_BYTES = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -83,19 +86,52 @@ class PrintJob:
         return self.settings.get("curr_bed_type")
 
 
-def _config_block(gcode: str) -> dict[str, str]:
-    settings: dict[str, str] = {}
-    inside = False
-    for line in gcode.splitlines():
-        if line.startswith("; CONFIG_BLOCK_START"):
-            inside = True
-        elif line.startswith("; CONFIG_BLOCK_END"):
-            break
-        elif inside and line.startswith("; "):
-            key, separator, value = line[2:].partition(" =")
+@dataclass
+class _ConfigBlock:
+    """
+    The slicer settings between the G-code's CONFIG_BLOCK_START and CONFIG_BLOCK_END lines.
+    """
+
+    settings: dict[str, str] = field(default_factory=dict)
+    inside: bool = False
+    ended: bool = False
+
+    def feed(self, line: bytes) -> None:
+        """
+        Take the next line of the G-code.
+        """
+        if line.startswith(b"; CONFIG_BLOCK_START"):
+            self.inside = True
+        elif line.startswith(b"; CONFIG_BLOCK_END"):
+            self.ended = True
+        elif self.inside and line.startswith(b"; "):
+            key, separator, value = line[2:].decode("utf-8", "replace").partition(" =")
             if separator:
-                settings[key.strip()] = value.strip()
-    return settings
+                self.settings[key.strip()] = value.strip()
+
+
+def _scan_gcode(source: IO[bytes]) -> tuple[dict[str, str], str]:
+    """
+    The settings of the config block and the MD5 hex digest of the G-code in `source`.
+
+    Reads a piece at a time, so a G-code of hundreds of megabytes is never held whole.
+    Bambu Studio writes the block at the top, and the lines after it are only hashed.
+    """
+    digest = hashlib.md5()
+    block = _ConfigBlock()
+    rest = b""
+    while chunk := source.read(_CHUNK_BYTES):
+        digest.update(chunk)
+        if block.ended:
+            continue
+        *lines, rest = (rest + chunk).split(b"\n")
+        for line in lines:
+            block.feed(line)
+            if block.ended:
+                break
+    if not block.ended:
+        block.feed(rest)
+    return block.settings, digest.hexdigest()
 
 
 def _plate_info(slice_info: bytes, plate: int) -> tuple[tuple[str, ...], int | None, float | None]:
@@ -137,23 +173,24 @@ def read_job(path: Path, plate: int = 1) -> PrintJob:
             names = set(archive.namelist())
             if gcode_name not in names:
                 raise PrinterError(f"{path.name} has no sliced G-code for plate {plate}")
-            gcode = archive.read(gcode_name)
+            with archive.open(gcode_name) as source:
+                settings, md5 = _scan_gcode(source)
             stored_md5 = (
                 archive.read(f"{gcode_name}.md5").decode("ascii", "replace").strip()
                 if f"{gcode_name}.md5" in names
                 else ""
             )
             slice_info = archive.read("Metadata/slice_info.config")
-    except (OSError, zipfile.BadZipFile, KeyError) as e:
+    except (OSError, zipfile.BadZipFile, KeyError, zlib.error, EOFError, NotImplementedError) as e:
         raise PrinterError(f"cannot read {path} as a sliced .gcode.3mf: {e}") from e
     types, seconds, grams = _plate_info(slice_info, plate)
     return PrintJob(
         plate=plate,
-        settings=_config_block(gcode.decode("utf-8", "replace")),
+        settings=settings,
         filament_types=types,
         print_seconds=seconds,
         filament_grams=grams,
-        md5_matches=hashlib.md5(gcode).hexdigest() == stored_md5.lower(),
+        md5_matches=md5 == stored_md5.lower(),
     )
 
 
