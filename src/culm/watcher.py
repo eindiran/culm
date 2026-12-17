@@ -11,6 +11,7 @@ stops answering.
 
 from __future__ import annotations
 
+import contextlib
 import enum
 import json
 import logging
@@ -432,7 +433,10 @@ class Watcher:
         """
         now = self.clock()
         if self._beat_at is None or now - self._beat_at >= _BEAT_S:
-            self.log.beat()
+            # A heartbeat that cannot be written shows as an unhealthy container, and the
+            # watcher goes on following the printer.
+            with contextlib.suppress(OSError):
+                self.log.beat()
             self._beat_at = now
 
     def _follow(self, stop: Callable[[], bool]) -> None:
@@ -460,7 +464,11 @@ class Watcher:
         for event in events:
             image = self._snapshot(event, status) if event.kind in WANTS_SNAPSHOT else None
             logger.info("%s", event.title)
-            self.log.append(replace(event, snapshot=image.name) if image else event)
+            try:
+                self.log.append(replace(event, snapshot=image.name) if image else event)
+            except OSError as e:
+                # A disk that is full must not cost the notification too.
+                logger.error("cannot write %s to %s: %s", event.kind, self.log.file, e)
             if event.kind in NOTIFIES and self.notifier is not None:
                 self._notify(self.notifier, event, image if self.settings.photo else None)
 
@@ -487,11 +495,11 @@ class Watcher:
                 return
 
     def _snapshot(self, event: Event, status: Mapping[str, object]) -> Path | None:
-        path = self.log.snapshot_path(event)
         try:
+            path = self.log.snapshot_path(event)
             self.target.camera().snapshot(stream_of(status), path)
-        except PrinterError as e:
+            self.log.prune()
+        except (PrinterError, OSError) as e:
             logger.warning("no camera frame for %s: %s", event.kind, e)
             return None
-        self.log.prune()
         return path

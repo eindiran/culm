@@ -262,6 +262,22 @@ def test_a_notification_that_fails_is_tried_again_and_last_without_its_image(
     assert pauses == [10.0] * (len(images) - 1)
 
 
+def test_an_event_that_cannot_be_logged_is_still_notified(tmp_path: Path) -> None:
+    # Nothing can be written under a path that is a file, as on a disk that is full.
+    (tmp_path / "data").write_text("in the way", encoding="utf-8")
+    target = ScriptedTarget([report("RUNNING"), report("PAUSE")])
+    notifier = FakeNotifier()
+    watcher = Watcher(
+        target,  # ty: ignore[invalid-argument-type]
+        EventLog(tmp_path / "data"),
+        notifier,
+        clock=Clock(1.0),
+        sleep=lambda _seconds: None,
+    )
+    watcher.run(lambda: bool(notifier.sent))
+    assert notifier.sent == [("Print paused: cube", "Layer 3 of 10, 30%.", 4, None)]
+
+
 def test_a_printer_that_stays_away_during_a_job_is_reported(tmp_path: Path) -> None:
     notifier = FakeNotifier()
     watcher = watcher_for(ScriptedTarget(None), notifier, tmp_path, lost_after_s=5.0)
