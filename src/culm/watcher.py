@@ -45,9 +45,8 @@ _RETRY_S = 30.0
 _TICK_S = 2.0
 # Seconds between two touches of the heartbeat file.
 _BEAT_S = 30.0
-# How long after a job failed or paused its error or health message may follow and still
-# belong to that event. An H2S had the error of a stop within 30 s of it:
-# epistem/h2s-job-control-commands.md
+# How long after a job failed or paused an error or health message counts as its reason.
+# An H2S had the error of a stop within 30 s of it: epistem/h2s-job-control-commands.md
 _FOLLOWS = timedelta(seconds=60)
 _HIGH_PRIORITY = 4
 _DEFAULT_PRIORITY = 3
@@ -71,6 +70,8 @@ class Kind(enum.StrEnum):
     JOB_FAILED = "job_failed"
     # A print error or a health message that came with no change of state.
     ATTENTION = "attention"
+    # The same, soon after the job failed or paused: the reason for it.
+    JOB_ERROR = "job_error"
     PRINTER_LOST = "printer_lost"
     PRINTER_BACK = "printer_back"
 
@@ -82,6 +83,7 @@ _TITLES = {
     Kind.JOB_FINISHED: "Print finished",
     Kind.JOB_FAILED: "Print stopped or failed",
     Kind.ATTENTION: "Printer needs attention",
+    Kind.JOB_ERROR: "Print error",
     Kind.PRINTER_LOST: "Printer stopped answering",
     Kind.PRINTER_BACK: "Printer is answering again",
 }
@@ -91,6 +93,7 @@ NOTIFIES = frozenset(
         Kind.JOB_FINISHED,
         Kind.JOB_FAILED,
         Kind.ATTENTION,
+        Kind.JOB_ERROR,
         Kind.PRINTER_LOST,
         Kind.PRINTER_BACK,
     }
@@ -213,11 +216,12 @@ class Tracker:
                 reported = change in (Kind.JOB_FAILED, Kind.JOB_PAUSED)
                 self._reported_at = now if reported else None
             trouble = (error and error != self.print_error) or health - self.health
-            # A job that failed or paused is reported with its trouble, whether that
-            # comes in the same report as the state or in one soon after.
-            belongs = self._reported_at is not None and now - self._reported_at <= _FOLLOWS
-            if trouble and not belongs:
-                kinds.append(Kind.ATTENTION)
+            # The event of a job that fails or pauses carries the trouble that comes in
+            # the same report. Trouble in a report soon after is that job's error, and
+            # no second urgent event.
+            follows = self._reported_at is not None and now - self._reported_at <= _FOLLOWS
+            if trouble and change not in (Kind.JOB_FAILED, Kind.JOB_PAUSED):
+                kinds.append(Kind.JOB_ERROR if follows else Kind.ATTENTION)
         if state == _PREPARING:
             self._layer_is_this_jobs = False
         elif state in _PRINTING:

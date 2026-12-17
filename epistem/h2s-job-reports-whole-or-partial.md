@@ -10,8 +10,8 @@ each carries the whole status or only the fields that changed, whether a nested 
 such as ipcam comes whole, or whether the print error of a stopped job comes in the same
 report as the state FAILED. The tools assume neither: a session merges each report into
 the status it has, the watcher's tracker keeps the error and the health messages that a
-report leaves out, and trouble that follows a failed or paused job within a minute
-counts as part of it.
+report leaves out, and trouble that follows a failed or paused job within a minute is
+logged and sent as that job's error, at normal priority.
 
 Low: no report of a running job has been read one by one. The watcher has followed one
 job to its end, which shows that the merged status had the job's name and the camera's

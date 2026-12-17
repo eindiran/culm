@@ -85,7 +85,7 @@ def test_a_stopped_job_is_one_event_that_carries_its_error() -> None:
 
 
 @pytest.mark.parametrize("state", ["FAILED", "PAUSE"])
-def test_trouble_that_follows_a_failed_or_paused_job_belongs_to_it(state: str) -> None:
+def test_trouble_soon_after_a_failed_or_paused_job_is_that_jobs_error(state: str) -> None:
     health = [{"attr": 0x03000100, "code": 0x00010001}]
     tracker = Tracker()
     tracker.observe(report("RUNNING"), NOW)
@@ -93,7 +93,9 @@ def test_trouble_that_follows_a_failed_or_paused_job_belongs_to_it(state: str) -
         Kind.JOB_FAILED if state == "FAILED" else Kind.JOB_PAUSED
     ]
     soon, later = NOW + timedelta(seconds=30), NOW + timedelta(minutes=10)
-    assert tracker.observe(report(state, print_error=STOP_ERROR), soon) == []
+    [reason] = tracker.observe(report(state, print_error=STOP_ERROR), soon)
+    assert (reason.kind, reason.title) == (Kind.JOB_ERROR, "Print error: cube")
+    assert reason.message == "Layer 3 of 10, 30%. Print error 0300400C."
     [event] = tracker.observe(report(state, print_error=STOP_ERROR, hms=health), later)
     assert event.kind is Kind.ATTENTION
 
@@ -288,6 +290,21 @@ def test_a_notification_that_fails_is_tried_again_and_last_without_its_image(
     assert [event["kind"] for event in watcher.log.read()] == ["job_paused"]
     assert [image is not None for _, _, _, image in notifier.sent] == images
     assert pauses == [10.0] * (len(images) - 1)
+
+
+def test_the_error_that_follows_a_stopped_job_is_logged_and_sent_without_urgency(
+    tmp_path: Path,
+) -> None:
+    reports = [report("RUNNING"), report("FAILED"), report("FAILED", print_error=STOP_ERROR)]
+    notifier = FakeNotifier()
+    watcher = watcher_for(ScriptedTarget(reports), notifier, tmp_path)
+    watcher.run(lambda: len(watcher.log.read()) == 2)
+    logged = [(event["kind"], event["print_error"]) for event in watcher.log.read()]
+    assert logged == [("job_failed", 0), ("job_error", STOP_ERROR)]
+    assert [(title, priority) for title, _, priority, _ in notifier.sent] == [
+        ("Print stopped or failed: cube", 4),
+        ("Print error: cube", 3),
+    ]
 
 
 def test_an_event_that_cannot_be_logged_is_still_notified(tmp_path: Path) -> None:
