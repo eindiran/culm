@@ -135,6 +135,7 @@ class PrinterSession:
         self._client.tls_set_context(context)
         self._client.on_connect = self._on_connect
         self._client.on_message = self._on_message
+        self._client.connect_timeout = timeout_s
         try:
             self._client.connect(host, MQTT_PORT)
         except OSError as e:

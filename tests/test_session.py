@@ -99,6 +99,7 @@ class FakeBroker:
     requests: list[dict[str, object]] = field(default_factory=list)
     on_connect: Callable[..., None] | None = None
     on_message: Callable[..., None] | None = None
+    connect_timeout: float = 5.0
 
     def username_pw_set(self, _username: str, _password: str) -> None:
         return None
@@ -172,6 +173,11 @@ def test_a_session_subscribes_and_asks_for_firmware_and_status(broker: FakeBroke
     assert broker.received == ["SUBSCRIBE", "get_version", "pushall"]
     assert (broker.on_connect, broker.on_message) == (None, None)
     assert (state.modules, state.status["subtask_name"]) == (FIRMWARE["info"]["module"], "cube")
+
+
+def test_the_sessions_timeout_bounds_the_connect_too(broker: FakeBroker) -> None:
+    with _session(timeout_s=0.25):
+        assert broker.connect_timeout == 0.25
 
 
 def test_a_refused_login_is_reported(broker: FakeBroker) -> None:
