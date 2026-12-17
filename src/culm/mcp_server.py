@@ -21,28 +21,10 @@ from pydantic import Field
 
 from culm import cli
 from culm.connection import PrinterError
-from culm.job import IDLE_STATES, external_spool
-from culm.status import firmware_module
 
 # Longest one tool call waits for a job (seconds). Assumed to be under the clients' tool
 # timeouts: epistem/mcp-wait-cap-under-client-timeout.md
 _WAIT_MAX_S = 300.0
-# The fields of the printer's status report that `printer_status` returns by default.
-_STATUS_FIELDS = (
-    "gcode_state",
-    "subtask_name",
-    "mc_percent",
-    "mc_remaining_time",
-    "layer_num",
-    "total_layer_num",
-    "nozzle_temper",
-    "nozzle_target_temper",
-    "bed_temper",
-    "bed_target_temper",
-    "print_error",
-    "hms",
-)
-
 _INSTRUCTIONS = """\
 Drives a Bambu Lab printer on the LAN with the commands of the culm CLI. File arguments
 are absolute paths on the machine this server runs on.
@@ -80,16 +62,6 @@ def _tool[F: Callable[..., Any]](annotations: ToolAnnotations, **options: Any) -
         return fn
 
     return mark
-
-
-def _spool(status: dict[str, Any]) -> dict[str, Any] | None:
-    """
-    The filament type and color the printer has on record for its external spool.
-    """
-    spool = external_spool(status)
-    if spool is None:
-        return None
-    return {"type": spool.get("tray_type"), "color": spool.get("tray_color")}
 
 
 def _absolute(path: str) -> str:
@@ -132,20 +104,11 @@ class _Tools:
         mc_remaining_time is in minutes, hms lists its health messages.
         """
         document = self.run("status")
-        status = document["status"]
-        firmware = firmware_module(document["modules"]) or {}
-        out = {
-            "ok": document["ok"],
-            "model": firmware.get("product_name"),
-            "firmware": firmware.get("sw_ver"),
-            "idle": status.get("gcode_state") in IDLE_STATES,
-            **{key: status[key] for key in _STATUS_FIELDS if key in status},
-            "external_spool": _spool(status),
-            "problems": document["problems"],
-        }
+        out = {"ok": document["ok"], **document["summary"], "problems": document["problems"]}
         if report:
             # The report names the printer's serial number, which agents have no use for.
-            out["report"] = json.loads(json.dumps(status).replace(document["serial"], "<serial>"))
+            whole = json.dumps(document["status"]).replace(document["serial"], "<serial>")
+            out["report"] = json.loads(whole)
         return out
 
     @_tool(_READ)

@@ -29,6 +29,26 @@ if TYPE_CHECKING:
 
 # The module of a get_version reply that carries the printer's firmware version.
 _FIRMWARE_MODULE = "ota"
+# States in which the printer is not working on a job.
+IDLE_STATES = frozenset({"IDLE", "FINISH", "FAILED"})
+# The id of the external spool in the printer's `vir_slot` list:
+# epistem/h2s-status-report-layout.md
+_EXTERNAL_SPOOL_ID = "255"
+# The fields of the status report that the summary carries, under the printer's names.
+SUMMARY_FIELDS = (
+    "gcode_state",
+    "subtask_name",
+    "mc_percent",
+    "mc_remaining_time",
+    "layer_num",
+    "total_layer_num",
+    "nozzle_temper",
+    "nozzle_target_temper",
+    "bed_temper",
+    "bed_target_temper",
+    "print_error",
+    "hms",
+)
 
 
 def firmware_module(modules: Sequence[Mapping[str, object]]) -> Mapping[str, object] | None:
@@ -71,39 +91,112 @@ def _tray_line(unit_id: object, tray: object) -> str:
     return f"AMS {unit_id}: unreadable slot"
 
 
-def summarize(serial: str, state: PrinterState) -> list[str]:
+def external_spool(status: Mapping[str, object]) -> Mapping[str, object] | None:
     """
-    Lines of the summary. A value the printer did not report gets no line.
+    The `vir_slot` entry of a status report that describes the external spool, if any.
+    """
+    match status.get("vir_slot"):
+        case list(slots):
+            for slot in slots:
+                match slot:
+                    case {"id": str(slot_id)} if slot_id == _EXTERNAL_SPOOL_ID:
+                        return slot
+    return None
+
+
+def health_codes(messages: object) -> frozenset[str]:
+    """
+    The codes of a status report's `hms` list, 16 hex digits each.
+    """
+    codes = set()
+    for message in messages if isinstance(messages, list) else ():
+        match message:
+            case {"attr": int(attr), "code": int(code)}:
+                codes.add(f"{attr:08X}{code:08X}")
+            case _:
+                codes.add(str(message))
+    return frozenset(codes)
+
+
+def summary(state: PrinterState) -> dict[str, object]:
+    """
+    What the printer is and what it is doing, for `--json` and the MCP server.
+
+    The fields of `SUMMARY_FIELDS` keep the printer's names and are left out when the
+    printer did not report them: mc_remaining_time is in minutes, hms lists its health
+    messages. `idle` says whether the state is one of `IDLE_STATES`.
+    """
+    firmware = firmware_module(state.modules) or {}
+    status = state.status
+    spool = external_spool(status)
+    return {
+        "model": firmware.get("product_name"),
+        "firmware": firmware.get("sw_ver"),
+        "idle": status.get("gcode_state") in IDLE_STATES,
+        **{key: status[key] for key in SUMMARY_FIELDS if key in status},
+        "external_spool": spool
+        and {"type": spool.get("tray_type"), "color": spool.get("tray_color")},
+    }
+
+
+def _number(value: object) -> str:
+    return f"{value:g}" if isinstance(value, int | float) else str(value)
+
+
+def _job_line(status: Mapping[str, object], *, idle: bool) -> str | None:
+    name = status.get("subtask_name")
+    if not name:
+        return None
+    parts = [str(name)]
+    if status.get("mc_percent") is not None:
+        parts.append(f"{_number(status['mc_percent'])}%")
+    if status.get("total_layer_num"):
+        parts.append(f"layer {status.get('layer_num')} of {status['total_layer_num']}")
+    if not idle and status.get("mc_remaining_time") is not None:
+        parts.append(f"{_number(status['mc_remaining_time'])} min left")
+    return f"{'last job' if idle else 'job'}: {', '.join(parts)}"
+
+
+def _heater(status: Mapping[str, object], key: str, label: str) -> str | None:
+    if status.get(key) is None:
+        return None
+    target = status.get(key.replace("_temper", "_target_temper"))
+    toward = f" of {_number(target)}" if target else ""
+    return f"{label} {_number(status[key])}{toward} C"
+
+
+def summarize(state: PrinterState) -> list[str]:
+    """
+    The summary as lines for a person. A value the printer did not report gets no line.
     """
     status = state.status
-    lines = [
-        f"serial: {serial}",
-        f"firmware: {firmware_version(state.modules) or 'not reported'}",
-        f"state: {status.get('gcode_state', 'not reported')}",
+    firmware = firmware_module(state.modules) or {}
+    gcode_state = status.get("gcode_state")
+    idle = gcode_state in IDLE_STATES
+    spool = external_spool(status)
+    error = status.get("print_error")
+    codes = sorted(health_codes(status.get("hms")))
+    heaters = [
+        line
+        for line in (
+            _heater(status, "nozzle_temper", "nozzle"),
+            _heater(status, "bed_temper", "bed"),
+        )
+        if line
     ]
-    labels = {
-        "subtask_name": "job",
-        "mc_percent": "progress (%)",
-        "mc_remaining_time": "remaining (min)",
-        "layer_num": "layer",
-        "total_layer_num": "layers",
-        "nozzle_temper": "nozzle (C)",
-        "bed_temper": "bed (C)",
-        "chamber_temper": "chamber (C)",
-        "wifi_signal": "wifi",
-        "print_error": "print error",
-    }
-    lines.extend(
-        f"{label}: {status[key]}"
-        for key, label in labels.items()
-        if status.get(key) not in (None, "")
-    )
-    hms = status.get("hms")
-    if isinstance(hms, list):
-        lines.append(f"health messages: {len(hms)}")
-    lines.extend(_ams_lines(status))
-    lines.append(f"status keys: {', '.join(sorted(status)) or 'none'}")
-    return lines
+    lines = [
+        f"{firmware.get('product_name') or 'printer'}, "
+        f"firmware {firmware_version(state.modules) or 'not reported'}",
+        f"state: {gcode_state or 'not reported'}{' (idle)' if idle else ''}",
+        _job_line(status, idle=idle),
+        ", ".join(heaters) or None,
+        spool and f"external spool: {spool.get('tray_type') or 'no filament set'}",
+        status.get("wifi_signal") and f"wifi: {status['wifi_signal']}",
+        f"print error: {error:08X}" if isinstance(error, int) and error else None,
+        f"health messages: {', '.join(codes)}" if codes else None,
+        *_ams_lines(status),
+    ]
+    return [str(line) for line in lines if line]
 
 
 def as_document(serial: str, state: PrinterState) -> dict[str, object]:
@@ -174,7 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.json:
         print(json.dumps(as_document(serial, state), indent=2, sort_keys=True))
     else:
-        print("\n".join(summarize(serial, state)))
+        print("\n".join([f"serial: {serial}", *summarize(state)]))
     return 0
 
 

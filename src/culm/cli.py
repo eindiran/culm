@@ -30,7 +30,6 @@ from culm.camera import Camera, stream_of
 from culm.config import DEFAULT_CONFIG_FILE, Config, load_config
 from culm.connection import DEFAULT_TIMEOUT_S, PrinterError, read_access_code
 from culm.job import (
-    IDLE_STATES,
     Limits,
     PrintJob,
     job_problems,
@@ -49,7 +48,7 @@ from culm.slicer import (
     preset_names,
     slice_model,
 )
-from culm.status import as_document, summarize
+from culm.status import IDLE_STATES, as_document, summarize, summary
 from culm.storage import Storage, check_name
 from culm.watcher import EventLog, Watcher
 from culm.watcher import Settings as WatcherSettings
@@ -158,8 +157,13 @@ def status(_args: argparse.Namespace, target: Target) -> Result:
     with target.session() as session:
         state = session.wait_for_state()
         problems = printer_problems(state)
-        document = {**as_document(session.serial, state), "problems": problems}
-        lines = [*summarize(session.serial, state), *(f"not ready: {p}" for p in problems)]
+        document = {
+            **as_document(session.serial, state),
+            "summary": summary(state),
+            "problems": problems,
+        }
+        readiness = [f"not ready: {p}" for p in problems] or ["ready for a job"]
+        lines = [*summarize(state), *readiness]
     return Result(0, document, lines)
 
 

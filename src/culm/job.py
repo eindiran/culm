@@ -16,7 +16,7 @@ from typing import IO, TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
 from culm.connection import PrinterError
-from culm.status import firmware_module
+from culm.status import IDLE_STATES, external_spool, firmware_module
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -24,11 +24,6 @@ if TYPE_CHECKING:
 
     from culm.session import PrinterState
 
-# States in which the printer is not working on a job.
-IDLE_STATES = frozenset({"IDLE", "FINISH", "FAILED"})
-# The id of the external spool in the printer's `vir_slot` list:
-# epistem/h2s-status-report-layout.md
-_EXTERNAL_SPOOL_ID = "255"
 # Bit of the status report's `fun` value that says commands must be signed:
 # epistem/h2s-signature-required-flag.md
 _SIGNATURE_REQUIRED = 0x20000000
@@ -192,19 +187,6 @@ def read_job(path: Path, plate: int = 1) -> PrintJob:
         filament_grams=grams,
         md5_matches=md5 == stored_md5.lower(),
     )
-
-
-def external_spool(status: Mapping[str, object]) -> Mapping[str, object] | None:
-    """
-    The `vir_slot` entry of a status report that describes the external spool, if any.
-    """
-    match status.get("vir_slot"):
-        case list(slots):
-            for slot in slots:
-                match slot:
-                    case {"id": str(slot_id)} if slot_id == _EXTERNAL_SPOOL_ID:
-                        return slot
-    return None
 
 
 def _has_ams(status: Mapping[str, object]) -> bool:

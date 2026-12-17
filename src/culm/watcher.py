@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Protocol
 
 from culm.camera import stream_of
 from culm.connection import PrinterError
-from culm.job import IDLE_STATES
 from culm.notify import NotifyError
+from culm.status import IDLE_STATES, health_codes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -147,17 +147,6 @@ class Event:
         return " ".join(parts) or f"State {self.state}."
 
 
-def _health_codes(messages: object) -> frozenset[str]:
-    codes = set()
-    for message in messages if isinstance(messages, list) else ():
-        match message:
-            case {"attr": int(attr), "code": int(code)}:
-                codes.add(f"{attr:08X}{code:08X}")
-            case _:
-                codes.add(str(message))
-    return frozenset(codes)
-
-
 def _transition(old: str, new: str) -> Kind | None:
     """
     The event for a change of `gcode_state`, if it is one the watcher records.
@@ -205,7 +194,7 @@ class Tracker:
         # A report that carries only what changed says nothing about what it leaves out.
         error = status.get("print_error", self.print_error)
         error = error if isinstance(error, int) else 0
-        health = _health_codes(status["hms"]) if "hms" in status else self.health
+        health = health_codes(status["hms"]) if "hms" in status else self.health
         kinds = []
         if self.lost:
             kinds.append(Kind.PRINTER_BACK)
@@ -388,7 +377,7 @@ def _watched(status: Mapping[str, object]) -> tuple[object, ...]:
     """
     The part of a status report whose change can be an event.
     """
-    return status.get("gcode_state"), status.get("print_error"), _health_codes(status.get("hms"))
+    return status.get("gcode_state"), status.get("print_error"), health_codes(status.get("hms"))
 
 
 @dataclass
