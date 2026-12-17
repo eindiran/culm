@@ -21,6 +21,10 @@ class FakeSession:
     """
     The state the printer reports once it has been sent a command.
     """
+    takes: str | None = None
+    """
+    The job the printer then names, in place of the one the command asks for.
+    """
     reports: list[dict[str, object]] = field(default_factory=list)
     """
     Status reports that arrive one at a time, each time the command waits.
@@ -44,6 +48,7 @@ class FakeSession:
         self.sent.append((section, name, fields))
         if self.becomes:
             self.state.status["gcode_state"] = self.becomes
+            self.state.status["subtask_name"] = self.takes or fields.get("subtask_name")
         return self.reply
 
 

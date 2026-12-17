@@ -63,6 +63,17 @@ def test_approved_print_uploads_then_sends_project_file(
     assert fields["subtask_name"] == "cube"
 
 
+def test_a_start_without_a_reply_is_not_taken_for_another_clients_job(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    session = FakeSession(idle_h2s, None, becomes="RUNNING", takes="someone-elses")
+    result = cli.start(_args(sliced_file(), approved=True), FakeTarget(session))  # ty: ignore[invalid-argument-type]
+    assert (result.code, result.document["started"]) == (1, False)
+    assert result.lines[-1] == (
+        "not started: the printer did not reply, and it is working on another job, someone-elses"
+    )
+
+
 def test_an_accepted_start_says_when_the_printer_has_not_begun_yet(
     sliced_file: Callable[..., Path], idle_h2s: PrinterState
 ) -> None:

@@ -238,11 +238,17 @@ def start(args: argparse.Namespace, target: Target) -> Result:
             # was lost on the way, that is the only sign that it began.
             session.wait(lambda: session.state.status.get("gcode_state") not in IDLE_STATES)
         gcode_state = session.state.status.get("gcode_state")
+        running = session.state.status.get("subtask_name")
         began = isinstance(gcode_state, str) and gcode_state not in IDLE_STATES
-        started = accepted or (reply is None and began)
+        # Without a reply, a printer that left idle began this job only if the job it
+        # names is this one: another client may have started its own meanwhile.
+        ours = began and running == request["subtask_name"]
+        started = accepted or (reply is None and ours)
         outcome = _describe(reply)
-        if reply is None and began:
+        if reply is None and ours:
             outcome += f", and its state is now {gcode_state}"
+        elif reply is None and began:
+            outcome += f", and it is working on another job, {running}"
         elif accepted and not began:
             outcome += f", and it has not left the state {gcode_state} yet"
         result.document.update(
