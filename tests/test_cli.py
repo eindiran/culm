@@ -200,7 +200,14 @@ def test_run_reports_a_bad_argument_without_exiting() -> None:
 
 @pytest.mark.parametrize(
     "argv",
-    [["watch", "--minutes=-1"], ["check", "--plate=0", "x"], ["status", "--timeout=nan"], []],
+    [
+        ["watch", "--minutes=-1"],
+        ["check", "--plate=0", "x"],
+        ["status", "--timeout=nan"],
+        ["print", "x.gcode.3mf", "--user"],
+        ["events", "--lim=2"],
+        [],
+    ],
 )
 def test_main_answers_a_bad_command_line_with_status_2(
     argv: list[str], capsys: pytest.CaptureFixture[str]

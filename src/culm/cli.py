@@ -548,11 +548,14 @@ def _parser(
     parser_class: type[argparse.ArgumentParser] = argparse.ArgumentParser,
 ) -> argparse.ArgumentParser:
     # The parsers of the commands are of the same class as this one.
+    # An option is taken only by its whole name: argparse would otherwise read --user as
+    # --user-approved, and main looks for --json in the command line by name.
     parser = parser_class(
         prog="culm",
         description=_DESCRIPTION,
         epilog=_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
     )
     parser.add_argument("--version", action="version", version=f"culm {version('culm')}")
     commands = parser.add_subparsers(
@@ -564,7 +567,9 @@ def _parser(
     ) -> argparse.ArgumentParser:
         # `mcp` runs without a printer and hands these options to the commands it serves.
         parents = [_common(printer=not local or name == "mcp")]
-        sub = commands.add_parser(name, parents=parents, help=summary, description=summary)
+        sub = commands.add_parser(
+            name, parents=parents, help=summary, description=summary, allow_abbrev=False
+        )
         sub.set_defaults(run=run, local=local)
         return sub
 
