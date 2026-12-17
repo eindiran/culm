@@ -203,8 +203,8 @@ class Tracker:
         state = status.get("gcode_state")
         if not isinstance(state, str):
             return []
-        # A report that carries only what changed says nothing about what it leaves out:
-        # epistem/h2s-job-reports-whole-or-partial.md
+        # An H2S sends its status whole: epistem/h2s-publishes-status-every-second.md.
+        # Should a report leave a field out, it says nothing about that field.
         error = status.get("print_error", self.print_error)
         error = error if isinstance(error, int) else 0
         health = health_codes(status["hms"]) if "hms" in status else self.health
@@ -483,7 +483,8 @@ class Watcher:
                 while not changed and self.clock() < ask_at and not stop():
                     self._beat()
                     changed = session.wait(lambda seen=seen: _watched(status) != seen, _TICK_S)
-                # An idle printer reports nothing by itself: epistem/h2s-idle-sends-no-status.md
+                # The reports of an idle printer equal each other, so nothing changes.
+                # One that is asked for shows that the printer is still there.
                 if not changed and not stop() and not session.refresh():
                     return
 

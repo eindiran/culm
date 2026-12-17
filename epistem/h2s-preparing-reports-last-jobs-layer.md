@@ -1,10 +1,10 @@
 +++
 id = "h2s-preparing-reports-last-jobs-layer"
-topic = "The layer_num an H2S reports while a new job is preparing"
+topic = "The layer_num an H2S reports when a new job begins"
 confidence = "medium"
 assessed = "2026-12-17"
-judged = "be75759a5f68be8b"
-recheck = "Start a job after one with another layer count and, while gcode_state is PREPARE, run .venv/bin/culm status --json | jq '.status | {gcode_state, layer_num, total_layer_num, mc_percent}'."
+judged = "8916c1bf69e88d7c"
+recheck = "Start a job after one that ended on another layer and run .venv/bin/python tools/report_probe.py \"$CULM_HOST\" --seconds 60 from before the print request: its lines show the state and layer_num of the job's first reports."
 
 [[stem]]
 provenance = "command"
@@ -29,12 +29,34 @@ uncertainty = "one job"
 samples = 1
 by = "agent"
 observed = "2026-12-17"
+
+[[stem]]
+provenance = "command"
+run = "ssh -o BatchMode=yes \"$WATCHER_HOST\" 'docker exec culm-watcher culm events --json' | jq -c '.events[] | select(.job == \"qa-test\" and .kind == \"job_started\") | {time, kind, state, layer, layers, percent}'"
+output = '''
+{"time":"2026-12-17T21:52:16+00:00","kind":"job_started","state":"RUNNING","layer":15,"layers":15,"percent":0}
+'''
+observed = "2026-12-17"
+expires = "2027-01-16"
+
+[[stem]]
+provenance = "measurement"
+instrument = "A PrinterSession on the Mac whose merge logged gcode_state, layer_num and mc_percent of each status report"
+method = "Listened from before the print request of a 15-layer job that followed another 15-layer job"
+value = "16:52:07 FINISH layer_num 15; 16:52:16, the first report of the job, RUNNING layer_num 15 mc_percent 0; 16:52:17 RUNNING layer_num 0; no report had the state PREPARE"
+uncertainty = "one job"
+samples = 1
+by = "agent"
+observed = "2026-12-17"
 +++
 
-While a job was in the PREPARE state, an H2S reported layer_num 100 next to
-total_layer_num 15 and mc_percent 0. The job had 15 layers, and 100 is the layer the job
-before it finished on. The first report of the job in the RUNNING state had layer_num 0.
+A job that has just begun still reports the layer_num that the job before it ended on.
+While one job was in the PREPARE state, an H2S reported layer_num 100 next to
+total_layer_num 15 and mc_percent 0: the job had 15 layers, and 100 is where the job
+before it finished. Another job went from FINISH to RUNNING with no PREPARE report
+between, and its first RUNNING report had layer_num 15, the layer of the job before. The
+report 1 s later had 0.
 
-Medium: seen in one job, in the watcher's job_started event and in culm watch on the
-Mac. Not checked: whether layer_num changes during PREPARE, and what a job that is
-stopped while preparing reports.
+Medium: seen in two jobs, in the watcher's job_started events and in the reports that
+reached the Mac. Not checked: whether layer_num changes during PREPARE, what a job that
+is stopped while preparing reports, and when a job shows PREPARE at all.

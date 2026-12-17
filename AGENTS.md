@@ -16,12 +16,11 @@ on what it covers.
 - `epistem/h2s-chamber-temperature-field.md`: Whether device.ctc.info.temp is the H2S chamber temperature
 - `epistem/h2s-ftps-root-empty-without-usb.md`: What the H2S file server shows with no USB drive inserted
 - `epistem/h2s-ftps-upload-with-usb-drive.md`: Uploading to the H2S file server with a USB drive inserted
-- `epistem/h2s-idle-sends-no-status.md`: An idle H2S sends no status report until a client asks
 - `epistem/h2s-job-control-commands.md`: An H2S carries out pause, resume and stop sent over MQTT
-- `epistem/h2s-job-reports-whole-or-partial.md`: Whether an H2S's unasked reports during a job carry the whole status
-- `epistem/h2s-preparing-reports-last-jobs-layer.md`: The layer_num an H2S reports while a new job is preparing
+- `epistem/h2s-preparing-reports-last-jobs-layer.md`: The layer_num an H2S reports when a new job begins
 - `epistem/h2s-prints-command-line-slice.md`: An H2S prints a file sliced by culm slice
 - `epistem/h2s-project-file-request.md`: Starting a print on an H2S over MQTT with project_file
+- `epistem/h2s-publishes-status-every-second.md`: An H2S publishes its whole status about every second, idle or printing
 - `epistem/h2s-reports-emmc-print-support.md`: The H2S sets the flag Bambu Studio reads as print from internal storage
 - `epistem/h2s-rtsp-redirects-plain-scheme.md`: The H2S redirects an RTSP request whose URL has the rtsp scheme
 - `epistem/h2s-serves-several-mqtt-clients.md`: An H2S serves several MQTT clients at once

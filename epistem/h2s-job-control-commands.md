@@ -25,4 +25,6 @@ targets were 0 and print_error was 50348044, which is 0x0300400C.
 
 High: sent once each in this session with the culm command, during a print of a cube at
 layers 5 to 9. The next job was started 25 minutes later with the state still FAILED,
-and the printer took it. A stop during the start sequence or while paused was not tried.
+and the printer took it. A stop during the start sequence or while paused was not tried,
+and neither was it looked at whether the print error comes in the same report as the
+state FAILED: tools/report_probe.py run across a stop shows that.
