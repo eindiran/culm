@@ -21,6 +21,10 @@ class FakeSession:
     """
     The state the printer reports once it has been sent a command.
     """
+    reports: list[dict[str, object]] = field(default_factory=list)
+    """
+    Status reports that arrive one at a time, each time the command waits.
+    """
 
     def __enter__(self) -> Self:
         return self
@@ -32,6 +36,8 @@ class FakeSession:
         return self.state
 
     def wait(self, _done: object, _timeout_s: float | None = None) -> bool:
+        if self.reports:
+            self.state.status.update(self.reports.pop(0))
         return True
 
     def command(self, section: str, name: str, **fields: object) -> dict[str, object] | None:

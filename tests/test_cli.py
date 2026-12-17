@@ -87,6 +87,62 @@ def test_a_start_without_a_reply_goes_by_whether_the_printer_left_idle(
     assert result.lines[-1].startswith("started" if started else "not started")
 
 
+def _watch(session: FakeSession, minutes: float = 5) -> cli.Result:
+    args = argparse.Namespace(minutes=minutes, json=True)
+    return cli.watch(args, FakeTarget(session))  # ty: ignore[invalid-argument-type]
+
+
+def test_watch_follows_a_job_to_its_end_and_lists_each_change(idle_h2s: PrinterState) -> None:
+    idle_h2s.status.update(gcode_state="RUNNING", layer_num=1, total_layer_num=2, stg_cur=0)
+    reports: list[dict[str, object]] = [
+        {"layer_num": 2, "mc_percent": 60},
+        {"gcode_state": "FINISH", "mc_percent": 100},
+    ]
+    result = _watch(FakeSession(idle_h2s, None, reports=reports))
+    assert (result.code, result.lines) == (0, ["the job ended in FINISH"])
+    assert (result.document["gcode_state"], result.document["timed_out"]) == ("FINISH", False)
+    changes = result.document["changes"]
+    assert isinstance(changes, list)
+    assert [(change["gcode_state"], change["layer_num"]) for change in changes] == [
+        ("RUNNING", 1),
+        ("RUNNING", 2),
+        ("FINISH", 2),
+    ]
+
+
+def test_watch_says_when_time_ran_out_or_nothing_was_running(idle_h2s: PrinterState) -> None:
+    idle = _watch(FakeSession(idle_h2s, None))
+    assert (idle.code, idle.lines) == (0, ["the printer is idle: its last job ended in FINISH"])
+    idle_h2s.status["gcode_state"] = "RUNNING"
+    busy = _watch(FakeSession(idle_h2s, None), minutes=0)
+    assert (busy.code, busy.document["timed_out"]) == (1, True)
+    assert busy.lines == ["still RUNNING after 0 minutes"]
+
+
+def test_watch_prints_a_line_for_a_person_on_each_change(
+    idle_h2s: PrinterState, capsys: pytest.CaptureFixture[str]
+) -> None:
+    idle_h2s.status.update(
+        gcode_state="RUNNING",
+        stg_cur=2,
+        layer_num=3,
+        total_layer_num=15,
+        mc_percent=20,
+        mc_remaining_time=6,
+        print_error=0x0300400C,
+    )
+    session = FakeSession(idle_h2s, None, reports=[{"gcode_state": "FAILED", "stg_cur": -1}])
+    args = argparse.Namespace(minutes=5, json=False)
+    result = cli.watch(args, FakeTarget(session))  # ty: ignore[invalid-argument-type]
+    # Each line starts with the time of day.
+    printed = [line.split("  ", 1)[1] for line in capsys.readouterr().out.splitlines()]
+    assert printed == [
+        "RUNNING  stage 2, layer 3 of 15, 20%, 6 min left, print error 0300400C",
+        "FAILED  layer 3 of 15, 20%, print error 0300400C",
+    ]
+    assert (result.code, result.lines) == (1, ["the job ended in FAILED"])
+
+
 def test_snapshot_takes_the_stream_the_printer_reports(idle_h2s: PrinterState) -> None:
     idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://192.0.2.7:322/streaming/live/1"}
     target = FakeTarget(FakeSession(idle_h2s, None))

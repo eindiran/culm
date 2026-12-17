@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
@@ -74,6 +75,8 @@ success, 1 when the printer or a check says no, and 2 for a command line it cann
 """
 # Status fields whose changes `watch` prints.
 _WATCHED = ("gcode_state", "stg_cur", "layer_num", "print_error")
+# The `stg_cur` of a printer that is in no stage of a job. An idle H2S reports -1.
+_NO_STAGE = 255
 
 
 @dataclass(frozen=True)
@@ -243,11 +246,31 @@ def start(args: argparse.Namespace, target: Target) -> Result:
     return result
 
 
+def _progress(fields: Mapping[str, object]) -> str:
+    """
+    Where the job is, as one line for a person.
+    """
+    state = fields.get("gcode_state")
+    stage, error = fields.get("stg_cur"), fields.get("print_error")
+    details = []
+    if isinstance(stage, int) and 0 <= stage < _NO_STAGE:
+        details.append(f"stage {stage}")
+    if fields.get("total_layer_num"):
+        details.append(f"layer {fields.get('layer_num')} of {fields['total_layer_num']}")
+    if fields.get("mc_percent") is not None:
+        details.append(f"{fields['mc_percent']}%")
+    if state not in IDLE_STATES and fields.get("mc_remaining_time") is not None:
+        details.append(f"{fields['mc_remaining_time']} min left")
+    if isinstance(error, int) and error:
+        details.append(f"print error {error:08X}")
+    return f"{time.strftime('%H:%M:%S')}  {state}  {', '.join(details)}".rstrip()
+
+
 def watch(args: argparse.Namespace, target: Target) -> Result:
     """
     Follow the current job until the printer is idle again or time runs out.
     """
-    lines: list[str] = []
+    changes: list[dict[str, object]] = []
     deadline = time.monotonic() + args.minutes * 60
     with target.session() as session:
         fields = session.wait_for_state().status
@@ -257,25 +280,32 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
 
         while True:
             seen = watched()
-            line = ", ".join(f"{key}={value}" for key, value in zip(_WATCHED, seen, strict=True))
-            lines.append(line)
+            now = datetime.now(UTC).isoformat(timespec="seconds")
+            changes.append({"time": now, **dict(zip(_WATCHED, seen, strict=True))})
             if not args.json:
-                print(line, flush=True)
+                print(_progress(fields), flush=True)
             remaining = deadline - time.monotonic()
             if fields.get("gcode_state") in IDLE_STATES or remaining <= 0:
                 break
             session.wait(lambda seen=seen: watched() != seen, remaining)
         final = fields.get("gcode_state")
+        followed = ("mc_percent", "mc_remaining_time", "layer_num", "total_layer_num")
         document = {
             "gcode_state": final,
             "timed_out": final not in IDLE_STATES,
-            **{key: fields.get(key) for key in ("mc_percent", "layer_num", "total_layer_num")},
+            **{key: fields.get(key) for key in followed},
             "print_error": fields.get("print_error"),
             "subtask_name": fields.get("subtask_name"),
-            "changes": lines,
+            "changes": changes,
         }
-    # The lines were printed as they came.
-    return Result(0 if final == "FINISH" else 1, document)
+    if final not in IDLE_STATES:
+        ending = f"still {final} after {args.minutes:g} minutes"
+    elif len(changes) == 1:
+        ending = f"the printer is idle: its last job ended in {final}"
+    else:
+        ending = f"the job ended in {final}"
+    # The lines of the changes were printed as they came.
+    return Result(0 if final == "FINISH" else 1, document, [ending])
 
 
 def _job_control(name: str) -> Callable[[argparse.Namespace, Target], Result]:
