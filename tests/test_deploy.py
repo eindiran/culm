@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from culm.config import load_config
+
 REPO = Path(__file__).resolve().parent.parent
 SCRIPT = REPO / "scripts" / "deploy-watcher.sh"
 
@@ -52,7 +54,9 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (settings / "printer.cer").write_text("certificates", encoding="utf-8")
     (settings / "ntfy_topic").write_text("topic\n", encoding="utf-8")
     (settings / "config.toml").write_text(
-        f'host = "printer.test"\nca_file = "{settings / "printer.cer"}"\n', encoding="utf-8"
+        f'host = "printer.test"\nca_file = "{settings / "printer.cer"}"\n'
+        '[watcher]\nphoto = false\nntfy_server = "https://ntfy.home.test"\n',
+        encoding="utf-8",
     )
     for name in ("src", "config"):
         (home / "culm-watcher" / name).mkdir(parents=True)
@@ -85,6 +89,9 @@ def test_a_deploy_puts_source_and_settings_in_place_and_starts_the_container(hos
         "printer.cer",
     ]
     assert (watcher / "config").stat().st_mode & 0o777 == 0o700
+    deployed = load_config(watcher / "config" / "config.toml")
+    assert (deployed.host, deployed.watcher.photo) == ("printer.test", False)
+    assert deployed.watcher.ntfy_server == "https://ntfy.home.test"
     assert (watcher / "src" / "src" / "culm" / "watcher.py").is_file()
     assert not (watcher / "src" / "earlier").exists()
     calls = [line.split()[0] for line in (host / "docker.log").read_text("utf-8").splitlines()]

@@ -5,8 +5,9 @@
 # Usage: scripts/deploy-watcher.sh USER@HOST
 #
 # The settings come from this machine's culm config: the printer's address, the access
-# code, Bambu's CA certificates, the ntfy topic and the watcher's photo setting. They
-# land in ~/culm-watcher/config on the host; the event log is in ~/culm-watcher/data.
+# code, Bambu's CA certificates, the ntfy topic and server and the watcher's photo
+# setting. They land in ~/culm-watcher/config on the host; the event log is in
+# ~/culm-watcher/data.
 set -Eeuo pipefail
 
 target="${1:?usage: scripts/deploy-watcher.sh USER@HOST}"
@@ -26,6 +27,7 @@ print(config.access_code_file.expanduser())
 print(config.ca_file.expanduser())
 print(config.watcher.ntfy_topic_file.expanduser())
 print("true" if config.watcher.photo else "false")
+print(config.watcher.ntfy_server)
 PYTHON
 )
 printer_host="${settings[0]}"
@@ -33,6 +35,7 @@ access_code_file="${settings[1]}"
 ca_file="${settings[2]}"
 topic_file="${settings[3]}"
 photo="${settings[4]}"
+ntfy_server="${settings[5]}"
 
 if [[ -z "${printer_host}" ]]; then
     echo "deploy-watcher: no printer address: set host in the culm config" >&2
@@ -65,6 +68,7 @@ ca_file = "~/.config/culm/printer.cer"
 
 [watcher]
 photo = ${photo}
+ntfy_server = "${ntfy_server}"
 CONFIG
 
 echo "deploy-watcher: copying revision ${revision} to ${target}"
