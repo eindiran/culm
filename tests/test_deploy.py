@@ -25,13 +25,22 @@ FAKE_SCP = """#!/usr/bin/env bash
 target="${!#}"
 cp "${@:1:$(($# - 1))}" "${HOME}/${target#*:}"
 """
-# Logs each call. A build fails when the test asks for that.
+# Logs each call. BREAKS names the step that fails: the build, the trial run of the new
+# image, or the new container, which then does not stay up.
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "$*" >> "${HOME}/docker.log"
-if [[ "$1" == build && -n "${BUILD_FAILS:-}" ]]; then
-    echo "build failed" >&2
-    exit 1
-fi
+case "${BREAKS:-}:$1 $2" in
+    build:build*|trial:"run --rm")
+        echo "$1 failed" >&2
+        exit 1
+        ;;
+    *:"inspect "*)
+        if [[ "${BREAKS:-}" == container ]]; then echo "restarting 3"; else echo "running 0"; fi
+        ;;
+esac
+"""
+# The script's pause before it looks at the new container.
+FAKE_SLEEP = """#!/usr/bin/env bash
 """
 
 pytestmark = pytest.mark.skipif(
@@ -63,7 +72,8 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         (home / "culm-watcher" / name / "earlier").write_text("earlier", encoding="utf-8")
     tools = tmp_path / "bin"
     tools.mkdir()
-    for name, text in (("ssh", FAKE_SSH), ("scp", FAKE_SCP), ("docker", FAKE_DOCKER)):
+    fakes = {"ssh": FAKE_SSH, "scp": FAKE_SCP, "docker": FAKE_DOCKER, "sleep": FAKE_SLEEP}
+    for name, text in fakes.items():
         (tools / name).write_text(text, encoding="utf-8")
         (tools / name).chmod(0o755)
     monkeypatch.setenv("HOME", str(home))
@@ -94,18 +104,41 @@ def test_a_deploy_puts_source_and_settings_in_place_and_starts_the_container(hos
     assert deployed.watcher.ntfy_server == "https://ntfy.home.test"
     assert (watcher / "src" / "src" / "culm" / "watcher.py").is_file()
     assert not (watcher / "src" / "earlier").exists()
-    calls = [line.split()[0] for line in (host / "docker.log").read_text("utf-8").splitlines()]
-    assert calls[:3] == ["build", "rm", "run"]
+    assert _docker_calls(host)[:7] == ["build", "run --rm", "stop", "rm", "tag", "run -d", "images"]
+    assert "--log-opt max-size=10m" in (host / "docker.log").read_text("utf-8")
 
 
-def test_a_deploy_whose_build_fails_leaves_the_running_watcher_as_it_was(
-    host: Path, monkeypatch: pytest.MonkeyPatch
+def _docker_calls(host: Path) -> list[str]:
+    """
+    The docker commands the script ran, each with the first option that tells runs apart.
+    """
+    calls = []
+    for line in (host / "docker.log").read_text("utf-8").splitlines():
+        command, first, *_ = [*line.split(), ""]
+        calls.append(f"{command} {first}" if command == "run" else command)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("breaks", "ran"), [("build", ["build"]), ("trial", ["build", "run --rm"])]
+)
+def test_a_deploy_that_fails_before_the_swap_leaves_the_running_watcher_as_it_was(
+    host: Path, monkeypatch: pytest.MonkeyPatch, breaks: str, ran: list[str]
 ) -> None:
-    monkeypatch.setenv("BUILD_FAILS", "1")
+    monkeypatch.setenv("BREAKS", breaks)
     done = _deploy()
     assert done.returncode != 0
     watcher = host / "culm-watcher"
     for name in ("src", "config"):
         assert [path.name for path in (watcher / name).iterdir()] == ["earlier"]
-    assert (host / "docker.log").read_text("utf-8").split()[0] == "build"
-    assert len((host / "docker.log").read_text("utf-8").splitlines()) == 1
+    assert _docker_calls(host) == ran
+
+
+def test_a_deploy_whose_container_does_not_stay_up_fails_with_its_log(
+    host: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BREAKS", "container")
+    done = _deploy()
+    assert done.returncode != 0
+    assert "does not stay up (restarting 3)" in done.stderr
+    assert _docker_calls(host)[-2:] == ["inspect", "logs"]

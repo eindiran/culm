@@ -97,22 +97,42 @@ echo "deploy-watcher: building the image and starting the container"
 ssh "${target}" "REVISION='${revision}' bash -s" <<'REMOTE'
 set -Eeuo pipefail
 cd ~/culm-watcher
+mounts=(
+    --user "$(id -u):$(id -g)"
+    -v "${HOME}/culm-watcher/data:/home/watcher/.local/state/culm/watcher"
+)
 docker build --quiet --label "culm-watcher.revision=${REVISION}" \
-    -t "culm-watcher:${REVISION}" -t culm-watcher:current next/src
-docker rm -f culm-watcher > /dev/null 2>&1 || true
+    -t "culm-watcher:${REVISION}" next/src
+# A watcher that cannot start is found here, while the one in use still runs. With no
+# time to run, it reads its settings and the event log and connects to nothing.
+docker run --rm "${mounts[@]}" \
+    -v "${HOME}/culm-watcher/next/config:/home/watcher/.config/culm:ro" \
+    "culm-watcher:${REVISION}" watcher --minutes 0 > /dev/null
+# stop lets the watcher finish what it is writing, where rm -f would kill it.
+docker stop culm-watcher > /dev/null 2>&1 || true
+docker rm culm-watcher > /dev/null 2>&1 || true
 rm -rf src config
 mv next/src src
 mv next/config config
 rmdir next
+docker tag "culm-watcher:${REVISION}" culm-watcher:current
 docker run -d --name culm-watcher --restart unless-stopped \
-    --user "$(id -u):$(id -g)" \
+    --log-opt max-size=10m --log-opt max-file=3 "${mounts[@]}" \
     -v "${HOME}/culm-watcher/config:/home/watcher/.config/culm:ro" \
-    -v "${HOME}/culm-watcher/data:/home/watcher/.local/state/culm/watcher" \
     culm-watcher:current > /dev/null
 # Images of earlier deploys: other revisions, and builds that lost their tag to this one.
 docker images --format '{{.Repository}}:{{.Tag}}' culm-watcher \
     | { grep -v -e ':current$' -e ":${REVISION}\$" || true; } \
     | xargs -r docker rmi > /dev/null
 docker image prune --force --filter label=culm-watcher.revision > /dev/null
+# docker run returns when the container exists. One that ends at once is started again
+# and again, which its restart count shows.
+sleep 5
+state="$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' culm-watcher)"
+if [[ "${state}" != "running 0" ]]; then
+    echo "deploy-watcher: the new container does not stay up (${state}):" >&2
+    docker logs --tail 20 culm-watcher >&2
+    exit 1
+fi
 docker ps --filter name=culm-watcher --format '{{.Names}}: {{.Status}}, image {{.Image}}'
 REMOTE
