@@ -40,7 +40,7 @@ pre-commit install
 | Command | Does |
 | --- | --- |
 | `culm slice MODEL` | Slices an STL or 3MF into `MODEL.gcode.3mf` and checks the result |
-| `culm presets KIND` | Lists Bambu Studio's machine, process or filament presets |
+| `culm presets KIND` | Lists the machine, process or filament presets Bambu Studio ships and the ones saved in it |
 | `culm status` | Prints firmware, state and temperatures, and why the printer cannot take a job |
 | `culm files` | Lists the files on the USB drive. `--delete NAME` deletes one |
 | `culm check FILE` | Compares a sliced `.gcode.3mf` with the printer and lists the problems |
@@ -61,10 +61,10 @@ pre-commit install
 - A job prints from the external spool. A printer with an AMS attached is refused.
 - After `stop` the printer reports the state `FAILED`, which `watch` exits 1 on.
 - `slice` takes the process, filament and build plate from the printer preset unless
-  `--process`, `--filament` or `--bed-type` name others. It merges each preset with its
-  parents before the slice ([record](epistem/studio-cli-ignores-preset-inheritance.md)).
-- `snapshot` does not verify the printer's certificate on the camera connection
-  ([record](epistem/snapshot-skips-ffmpeg-certificate-check.md)).
+  `--process`, `--filament` or `--bed-type` name others. A preset is one Bambu Studio
+  ships, one saved in it, or a `.json` file with `inherits` and the settings that differ
+  ([record](epistem/studio-cli-takes-merged-custom-presets.md)). `presets` lists the first two.
+- `snapshot` does not verify the certificate on the camera connection ([record](epistem/snapshot-skips-ffmpeg-certificate-check.md)).
 
 `check` and `print` refuse a job when:
 

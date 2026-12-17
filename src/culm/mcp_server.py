@@ -50,7 +50,13 @@ _DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open
 
 SlicedFile = Annotated[str, Field(description="Absolute path of a sliced .gcode.3mf file.")]
 Plate = Annotated[int, Field(description="Plate of the sliced file to use.", ge=1)]
-Preset = Annotated[str | None, Field(description="Preset name, as list_presets gives it.")]
+Preset = Annotated[
+    str | None,
+    Field(
+        description="Preset name, as list_presets gives it, or the absolute path of a preset "
+        ".json file that holds what differs from the preset it inherits."
+    ),
+]
 WaitS = Annotated[
     float, Field(description="Seconds to wait before returning.", ge=0, le=_WAIT_MAX_S)
 ]
@@ -124,7 +130,8 @@ class _Tools:
         ] = None,
     ) -> dict[str, Any]:
         """
-        The presets Bambu Studio ships: printer presets, or process or filament presets.
+        The presets Bambu Studio ships and, in `saved`, the ones the user saved in it:
+        printer presets, or process or filament presets.
         """
         return self.run("presets", *([f"--machine={machine}"] if machine else []), "--", kind)
 
@@ -149,7 +156,8 @@ class _Tools:
         """
         Slice a model into a .gcode.3mf with Bambu Studio and check the result. `job` has the
         print time, filament weight and type; `problems` and `warnings` say what is wrong.
-        The process and filament presets default to the printer preset's.
+        The process and filament presets default to the printer preset's. For a custom
+        preset, `changes` lists the settings it changes in its parent.
         """
         options = {
             "--output": output and _absolute(output),

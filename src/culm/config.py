@@ -16,6 +16,7 @@ process = "0.20mm Standard @BBL H2S"
 filament = "Bambu PLA Basic @BBL H2S"
 bed_type = "Textured PEI Plate"
 studio_app = "/Applications/BambuStudio.app/Contents"
+saved_presets = "~/Library/Application Support/BambuStudio/user"   # the user's own presets
 
 [watcher]
 data_dir = "~/.local/state/culm/watcher"         # the event log and camera frames
@@ -36,7 +37,7 @@ from pathlib import Path
 
 from culm.connection import DEFAULT_ACCESS_CODE_FILE, DEFAULT_CA_FILE, PrinterError
 from culm.job import Limits
-from culm.slicer import DEFAULT_STUDIO_APP, SlicerSettings
+from culm.slicer import DEFAULT_SAVED_PRESETS, DEFAULT_STUDIO_APP, SlicerSettings
 from culm.watcher import Settings as WatcherSettings
 
 DEFAULT_CONFIG_FILE = Path("~/.config/culm/config.toml")
@@ -44,7 +45,7 @@ DEFAULT_CONFIG_FILE = Path("~/.config/culm/config.toml")
 _KEYS = {
     "": ("host", "access_code_file", "ca_file", "limits", "slicer", "watcher"),
     "limits": ("max_print_minutes", "max_filament_grams"),
-    "slicer": ("machine", "process", "filament", "bed_type", "studio_app"),
+    "slicer": ("machine", "process", "filament", "bed_type", "studio_app", "saved_presets"),
     "watcher": ("data_dir", "photo", "ntfy_topic_file", "ntfy_server"),
 }
 
@@ -110,7 +111,7 @@ def load_config(path: Path) -> Config:
     if not isinstance(watcher.get("photo", True), bool):
         raise PrinterError(f"{path}: watcher.photo must be true or false")
     defaults = WatcherSettings()
-    for key in ("studio_app", "machine", "process", "filament", "bed_type"):
+    for key in ("studio_app", "saved_presets", "machine", "process", "filament", "bed_type"):
         if not isinstance(slicer.get(key, ""), str):
             raise PrinterError(f"{path}: slicer.{key} must be a string")
     return Config(
@@ -127,6 +128,7 @@ def load_config(path: Path) -> Config:
             process=slicer.get("process") or None,
             filament=slicer.get("filament") or None,
             bed_type=slicer.get("bed_type") or None,
+            saved_presets=Path(slicer.get("saved_presets", DEFAULT_SAVED_PRESETS)),
         ),
         watcher=WatcherSettings(
             data_dir=Path(watcher.get("data_dir", defaults.data_dir)),

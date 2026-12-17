@@ -39,6 +39,7 @@ on what it covers.
 - `epistem/studio-cli-ignores-preset-inheritance.md`: Bambu Studio's CLI does not resolve inherits or include in a preset
 - `epistem/studio-cli-slice-defaults.md`: Bed type and printer model id in a Bambu Studio CLI slice for the H2S
 - `epistem/studio-cli-t65535-error-line.md`: The 'Invalid T command (T65535)' line in a Bambu Studio CLI slice
+- `epistem/studio-cli-takes-merged-custom-presets.md`: Bambu Studio's CLI slices with a custom preset merged with its parent
 - `epistem/studio-preset-file-names.md`: Bambu Studio preset files are not always named after their preset
 - `epistem/tool-interface-cli-skill-mcp.md`: How agents reach the printing tool: CLI, skill and MCP server
 - `epistem/tool-runs-on-mac-with-embody-watcher.md`: Where the printing tool runs: the Mac, plus a watcher on embody

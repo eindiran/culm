@@ -454,12 +454,18 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
         "output": str(output),
         "job": job_document,
         "presets": presets,
+        "changes": {kind: dict(changed) for kind, changed in report.presets.changes.items()},
         "warnings": list(report.warnings),
         "problems": problems,
     }
     lines = [
         f"sliced file: {output}",
         *(f"{kind} preset: {name}" for kind, name in presets.items()),
+        *(
+            f"{kind} preset changes: "
+            f"{', '.join(f'{key}={value}' for key, value in changed.items()) or 'nothing'}"
+            for kind, changed in report.presets.changes.items()
+        ),
         *_job_lines(job_document)[1:],
         *(f"warning: {w}" for w in report.warnings),
         *(f"problem: {p}" for p in problems),
@@ -471,9 +477,10 @@ def presets_command(args: argparse.Namespace, config: Config) -> Result:
     """
     List the presets Bambu Studio ships, optionally only those for one printer preset.
     """
-    profiles = config.slicer.profiles
-    names = preset_names(profiles, args.kind)
-    if args.machine and args.machine not in preset_names(profiles, "machine"):
+    profiles, saved = config.slicer.profiles, config.slicer.saved_presets
+    names = preset_names(profiles, args.kind, saved)
+    shipped = set(preset_names(profiles, args.kind))
+    if args.machine and args.machine not in preset_names(profiles, "machine", saved):
         raise PrinterError(
             f"Bambu Studio has no printer preset named {args.machine!r} "
             "(culm presets machine lists them)"
@@ -483,9 +490,11 @@ def presets_command(args: argparse.Namespace, config: Config) -> Result:
             name
             for name in names
             if args.machine
-            in _as_list(flatten(profiles, args.kind, name).get("compatible_printers"))
+            in _as_list(flatten(profiles, args.kind, name, saved).get("compatible_printers"))
         ]
-    return Result(0, {"presets": names}, names or ["no presets"])
+    own = [name for name in names if name not in shipped]
+    lines = [f"{name} (saved in Bambu Studio)" if name in own else name for name in names]
+    return Result(0, {"presets": names, "saved": own}, lines or ["no presets"])
 
 
 def _as_list(value: object) -> list[object]:
@@ -622,10 +631,15 @@ def _parser(
         "--machine", metavar="PRESET", help="printer preset (default: slicer.machine in the config)"
     )
     slice_parser.add_argument(
-        "--process", metavar="PRESET", help="process preset (default: the printer preset's)"
+        "--process",
+        metavar="PRESET",
+        help="process preset: a name that presets lists, or the path of a preset .json file "
+        "that holds what differs from the preset it inherits (default: the printer preset's)",
     )
     slice_parser.add_argument(
-        "--filament", metavar="PRESET", help="filament preset (default: the printer preset's)"
+        "--filament",
+        metavar="PRESET",
+        help="filament preset, named like --process (default: the printer preset's)",
     )
     slice_parser.add_argument(
         "--bed-type", metavar="PLATE", help="build plate (default: the printer model's)"
@@ -638,7 +652,10 @@ def _parser(
         help="how long Bambu Studio may take (default: %(default)g)",
     )
     presets_parser = add(
-        "presets", presets_command, "List the presets Bambu Studio ships.", local=True
+        "presets",
+        presets_command,
+        "List the presets Bambu Studio ships and the ones saved in it.",
+        local=True,
     )
     presets_parser.add_argument("kind", choices=KINDS, help="which presets to list")
     presets_parser.add_argument(
