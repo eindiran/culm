@@ -41,3 +41,18 @@ def test_a_bad_file_is_an_error(tmp_path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
     with pytest.raises(PrinterError):
         load_config(path)
+
+
+def test_watcher_keys_are_read_and_the_rest_keep_their_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[watcher]\ndata_dir = "/data"\nphoto = false\nntfy_topic_file = "/config/topic"\n',
+        encoding="utf-8",
+    )
+    watcher = load_config(path).watcher
+    assert (watcher.data_dir, watcher.photo) == (Path("/data"), False)
+    assert watcher.ntfy_topic_file == Path("/config/topic")
+    assert watcher.ntfy_server == "https://ntfy.sh"
+    path.write_text('[watcher]\nphoto = "yes"\n', encoding="utf-8")
+    with pytest.raises(PrinterError, match=r"watcher\.photo must be true or false"):
+        load_config(path)

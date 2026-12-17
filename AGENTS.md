@@ -9,23 +9,28 @@ Records are in `epistem/`, one file per topic. Read a record before changing or 
 on what it covers.
 
 - `epistem/ffmpeg-rejects-printer-certificate.md`: ffmpeg rejects a Bambu printer's certificate, also with Bambu's CA file
+- `epistem/ffmpeg-tls-verify-option-differs.md`: ffmpeg's certificate option for an RTSP input differs between versions
 - `epistem/h2s-accepts-ledctrl.md`: An H2S in Developer Mode accepts ledctrl from an MQTT client
 - `epistem/h2s-answers-mqtt-status-requests.md`: An H2S answers the documented MQTT status requests
 - `epistem/h2s-camera-stream.md`: The H2S camera stream: RTSP over TLS on port 322, H.264 at 1680x1080
 - `epistem/h2s-chamber-temperature-field.md`: Whether device.ctc.info.temp is the H2S chamber temperature
 - `epistem/h2s-ftps-root-empty-without-usb.md`: What the H2S file server shows with no USB drive inserted
 - `epistem/h2s-ftps-upload-with-usb-drive.md`: Uploading to the H2S file server with a USB drive inserted
+- `epistem/h2s-idle-sends-no-status.md`: An idle H2S sends no status report until a client asks
 - `epistem/h2s-job-control-commands.md`: An H2S carries out pause, resume and stop sent over MQTT
+- `epistem/h2s-preparing-reports-last-jobs-layer.md`: The layer_num an H2S reports while a new job is preparing
 - `epistem/h2s-prints-command-line-slice.md`: An H2S prints a file sliced by bambu slice
 - `epistem/h2s-project-file-request.md`: Starting a print on an H2S over MQTT with project_file
 - `epistem/h2s-reports-emmc-print-support.md`: The H2S sets the flag Bambu Studio reads as print from internal storage
 - `epistem/h2s-rtsp-redirects-plain-scheme.md`: The H2S redirects an RTSP request whose URL has the rtsp scheme
+- `epistem/h2s-serves-several-mqtt-clients.md`: An H2S serves several MQTT clients at once
 - `epistem/h2s-signature-required-flag.md`: The status flag that says an H2S wants signed MQTT commands
 - `epistem/h2s-status-report-layout.md`: Where the H2S status report differs from the documented layout
 - `epistem/job-limits-off-by-default.md`: Per-job limits in the printing tool are off until the user sets them
 - `epistem/mcp-sdk-runs-sync-tools-in-threads.md`: The MCP Python SDK runs a tool that is a plain function in a worker thread
 - `epistem/mcp-server-run-against-h2s.md`: Which tools of bambu mcp have run against the H2S
 - `epistem/mcp-wait-cap-under-client-timeout.md`: MCP client tool timeouts against the 300 s wait cap of bambu mcp
+- `epistem/ntfy-file-and-text-in-one-request.md`: ntfy.sh takes a file and its text in one request
 - `epistem/paho-name-match-uses-dialed-host.md`: paho-mqtt matches a certificate only against the host it dials
 - `epistem/print-approval-each-print.md`: An agent asks the user before every print it starts
 - `epistem/printer-certificate-name-unmatched.md`: A Bambu printer's certificate name and Python's name check
@@ -38,6 +43,9 @@ on what it covers.
 - `epistem/tool-interface-cli-skill-mcp.md`: How agents reach the printing tool: CLI, skill and MCP server
 - `epistem/tool-runs-on-mac-with-embody-watcher.md`: Where the printing tool runs: the Mac, plus a watcher on embody
 - `epistem/tool-slices-models-itself.md`: The first version of the printing tool slices models itself
+- `epistem/watcher-host-holds-access-code.md`: The watcher's host keeps a copy of the printer's access code
+- `epistem/watcher-notifies-through-ntfy.md`: The embody watcher notifies the user through ntfy.sh
+- `epistem/watcher-run-against-h2s.md`: What of bambu watcher has run against the H2S, ntfy.sh and a Docker host
 
 Record what you learn while working on a task so that later agents do not have to
 rediscover it. A fact needs a record when it took investigation to establish or can stop

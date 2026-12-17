@@ -53,6 +53,27 @@ def stream_of(status: Mapping[str, object]) -> Stream:
     )
 
 
+def _verify_off(executable: str) -> list[str]:
+    """
+    The input options that turn off this ffmpeg's certificate check for an RTSP stream.
+
+    None where the RTSP input has no such option: that ffmpeg does not check, and it
+    refuses the option. See epistem/ffmpeg-tls-verify-option-differs.md.
+    """
+    try:
+        described = subprocess.run(
+            [executable, "-hide_banner", "-h", "demuxer=rtsp"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=DEFAULT_TIMEOUT_S,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise PrinterError(f"cannot run {executable}: {e}") from e
+    return ["-tls_verify", "0"] if "-tls_verify" in described else []
+
+
 @dataclass(frozen=True)
 class Camera:
     """The camera of the printer at `host`. `timeout_s` bounds one snapshot."""
@@ -79,7 +100,7 @@ class Camera:
         command = [
             executable,
             *("-nostdin", "-hide_banner", "-loglevel", "error"),
-            *("-rtsp_transport", "tcp", "-tls_verify", "0", "-i", url),
+            *("-rtsp_transport", "tcp", *_verify_off(executable), "-i", url),
             # -q:v 2 is near the top of the JPEG quality scale, and PNG ignores it.
             *("-frames:v", "1", "-update", "1", "-q:v", "2"),
             *("-y", f"file:{output.absolute()}"),

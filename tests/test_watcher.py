@@ -1,0 +1,235 @@
+"""
+Tests for turning status reports into events, for the event log, and for the watcher's
+loop with the printer replaced by a script of reports.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Self
+
+import pytest
+
+from bambu_tools.connection import PrinterError
+from bambu_tools.notify import NotifyError
+from bambu_tools.session import PrinterState
+from bambu_tools.watcher import Event, EventLog, Kind, Settings, Tracker, Watcher
+from fakes import FakeCamera
+
+NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+STOP_ERROR = 0x0300400C
+
+
+def report(state: str, **changes: object) -> dict[str, object]:
+    """A status report of a job named cube at layer 3 of 10."""
+    return {
+        "gcode_state": state,
+        "subtask_name": "cube",
+        "layer_num": 3,
+        "total_layer_num": 10,
+        "mc_percent": 30,
+        "print_error": 0,
+        "hms": [],
+        "ipcam": {"rtsp_url": "rtsps://printer.test:322/streaming/live/1"},
+        **changes,
+    }
+
+
+def kinds(tracker: Tracker, *reports: dict[str, object]) -> list[list[str]]:
+    return [[event.kind.value for event in tracker.observe(r, NOW)] for r in reports]
+
+
+def test_the_first_report_is_the_baseline() -> None:
+    assert kinds(Tracker(), report("RUNNING"), report("FINISH")) == [[], ["job_finished"]]
+    assert kinds(Tracker(), report("FINISH"), report("IDLE")) == [[], []]
+
+
+def test_a_job_from_start_to_finish_with_a_pause() -> None:
+    seen = kinds(
+        Tracker(),
+        report("IDLE"),
+        report("PREPARE"),
+        report("RUNNING"),
+        report("PAUSE"),
+        report("RUNNING"),
+        report("FINISH"),
+    )
+    assert seen == [[], ["job_started"], [], ["job_paused"], ["job_resumed"], ["job_finished"]]
+
+
+def test_a_job_has_no_layer_until_it_prints() -> None:
+    last_jobs = {"layer_num": 100, "mc_percent": 0}
+    stopped_early, printed = Tracker(), Tracker()
+    for tracker in (stopped_early, printed):
+        tracker.observe(report("FINISH", total_layer_num=100, **last_jobs), NOW)
+        [started] = tracker.observe(report("PREPARE", **last_jobs), NOW)
+        assert started.layer is None
+    [stopped] = stopped_early.observe(report("FAILED", **last_jobs), NOW)
+    assert (stopped.layer, stopped.message) == (None, "State FAILED.")
+    printed.observe(report("RUNNING", layer_num=0, mc_percent=0), NOW)
+    [finished] = printed.observe(report("FINISH", layer_num=10, mc_percent=100), NOW)
+    assert finished.message == "Layer 10 of 10, 100%."
+
+
+def test_a_stopped_job_is_one_event_that_carries_its_error() -> None:
+    tracker = Tracker()
+    tracker.observe(report("RUNNING"), NOW)
+    [event] = tracker.observe(report("FAILED", print_error=STOP_ERROR), NOW)
+    assert event.kind is Kind.JOB_FAILED
+    assert event.title == "Print stopped or failed: cube"
+    assert event.message == "Layer 3 of 10, 30%. Print error 0300400C."
+    assert event.time == "2026-01-02T03:04:05+00:00"
+
+
+def test_trouble_without_a_change_of_state_needs_attention_once() -> None:
+    health = [{"attr": 0x03000100, "code": 0x00010001}]
+    tracker = Tracker()
+    seen = kinds(
+        tracker,
+        report("RUNNING"),
+        report("RUNNING", print_error=STOP_ERROR),
+        report("RUNNING", print_error=STOP_ERROR),
+        report("RUNNING", print_error=STOP_ERROR, hms=health),
+        report("RUNNING", hms=health),
+    )
+    assert seen == [[], ["attention"], [], ["attention"], []]
+    assert tracker.health == frozenset({"0300010000010001"})
+
+
+def test_silence_is_reported_once_and_only_during_a_job() -> None:
+    tracker = Tracker()
+    tracker.observe(report("RUNNING"), NOW)
+    assert [event.kind for event in tracker.silent(NOW)] == [Kind.PRINTER_LOST]
+    assert tracker.silent(NOW) == []
+    assert kinds(tracker, report("RUNNING")) == [["printer_back"]]
+
+    idle = Tracker()
+    idle.observe(report("FINISH"), NOW)
+    assert idle.silent(NOW) == []
+    assert Tracker().silent(NOW) == []
+
+
+def test_the_log_returns_the_last_events_and_keeps_the_newest_frames(tmp_path: Path) -> None:
+    log = EventLog(tmp_path / "watcher", keep_snapshots=2)
+    assert log.read() == []
+    for hour, kind in enumerate((Kind.JOB_STARTED, Kind.JOB_PAUSED, Kind.JOB_FINISHED)):
+        event = Event(kind, f"2026-01-02T0{hour}:00:00+00:00", "RUNNING", "cube")
+        log.append(event)
+        log.snapshot_path(event).write_bytes(b"frame")
+    log.prune()
+    assert [event["kind"] for event in log.read(2)] == ["job_paused", "job_finished"]
+    assert sorted(frame.name for frame in log.snapshots.iterdir()) == [
+        "20260102T010000-job_paused.jpg",
+        "20260102T020000-job_finished.jpg",
+    ]
+
+
+@dataclass
+class ScriptedSession:
+    """A session whose printer sends the next scripted report each time the watcher waits."""
+
+    reports: list[dict[str, object]]
+    state: PrinterState = field(default_factory=PrinterState)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def wait_for_state(self) -> PrinterState:
+        self.state.status.update(self.reports.pop(0))
+        return self.state
+
+    def wait(self, done: Callable[[], bool], _timeout_s: float | None = None) -> bool:
+        if self.reports:
+            self.state.status.update(self.reports.pop(0))
+        return done()
+
+    def refresh(self, _timeout_s: float | None = None) -> bool:
+        return False
+
+
+@dataclass
+class ScriptedTarget:
+    reports: list[dict[str, object]] | None
+    fake_camera: FakeCamera = field(default_factory=lambda: FakeCamera(frame=b"frame"))
+
+    def session(self) -> ScriptedSession:
+        if self.reports is None:
+            raise PrinterError("cannot connect to printer.test:8883")
+        return ScriptedSession(self.reports)
+
+    def camera(self) -> FakeCamera:
+        return self.fake_camera
+
+
+@dataclass
+class FakeNotifier:
+    sent: list[tuple[str, str, int, Path | None]] = field(default_factory=list)
+    fails: bool = False
+
+    def send(self, title: str, message: str, *, priority: int = 3, image: Path | None) -> None:
+        self.sent.append((title, message, priority, image))
+        if self.fails:
+            raise NotifyError("the ntfy server answered 429 Too Many Requests")
+
+
+class Clock:
+    """A clock that moves `step` seconds every time it is read."""
+
+    def __init__(self, step: float) -> None:
+        self.now, self.step = 0.0, step
+
+    def __call__(self) -> float:
+        self.now += self.step
+        return self.now
+
+
+def watcher_for(
+    target: ScriptedTarget, notifier: FakeNotifier, tmp_path: Path, **settings: object
+) -> Watcher:
+    return Watcher(
+        target,  # ty: ignore[invalid-argument-type]
+        EventLog(tmp_path),
+        notifier,
+        Settings(**settings),  # ty: ignore[invalid-argument-type]
+        clock=Clock(1.0),
+        sleep=lambda _seconds: None,
+    )
+
+
+@pytest.mark.parametrize("photo", [True, False])
+def test_a_finished_job_is_logged_with_a_frame_and_notified(tmp_path: Path, photo: bool) -> None:
+    target = ScriptedTarget([report("RUNNING"), report("FINISH", layer_num=10, mc_percent=100)])
+    notifier = FakeNotifier()
+    watcher = watcher_for(target, notifier, tmp_path, photo=photo)
+    watcher.run(lambda: bool(watcher.log.read()))
+
+    [event] = watcher.log.read()
+    assert watcher.log.heartbeat.exists()
+    frame = watcher.log.snapshots / str(event["snapshot"])
+    assert (event["kind"], event["job"], frame.read_bytes()) == ("job_finished", "cube", b"frame")
+    assert notifier.sent == [
+        ("Print finished: cube", "Layer 10 of 10, 100%.", 3, frame if photo else None)
+    ]
+
+
+def test_a_notification_that_fails_leaves_the_event_in_the_log(tmp_path: Path) -> None:
+    target = ScriptedTarget([report("RUNNING"), report("PAUSE")])
+    notifier = FakeNotifier(fails=True)
+    watcher = watcher_for(target, notifier, tmp_path)
+    watcher.run(lambda: bool(watcher.log.read()))
+    assert [event["kind"] for event in watcher.log.read()] == ["job_paused"]
+    assert len(notifier.sent) == 1
+
+
+def test_a_printer_that_stays_away_during_a_job_is_reported(tmp_path: Path) -> None:
+    notifier = FakeNotifier()
+    watcher = watcher_for(ScriptedTarget(None), notifier, tmp_path, lost_after_s=5.0)
+    watcher.tracker.observe(report("RUNNING"), NOW)
+    watcher.run(lambda: bool(watcher.log.read()))
+    [event] = watcher.log.read()
+    assert (event["kind"], event["snapshot"]) == ("printer_lost", None)
+    assert notifier.sent == [("Printer stopped answering: cube", "Layer 3 of 10, 30%.", 4, None)]

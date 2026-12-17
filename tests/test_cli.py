@@ -10,6 +10,7 @@ from bambu_tools import cli
 from bambu_tools.camera import Stream
 from bambu_tools.connection import PrinterError
 from bambu_tools.session import PrinterState
+from bambu_tools.watcher import Event, EventLog, Kind
 from fakes import FakeSession, FakeTarget
 
 
@@ -99,3 +100,26 @@ def test_run_reports_a_bad_argument_without_exiting() -> None:
         cli.run(["presets", "nozzle"])
     with pytest.raises(PrinterError, match="unrecognized arguments: --fast"):
         cli.run(["status", "--fast"])
+
+
+def test_events_prints_the_end_of_the_watchers_log(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text(f'[watcher]\ndata_dir = "{tmp_path / "watcher"}"\n', encoding="utf-8")
+    assert cli.run(["events", f"--config={config}"]).lines == ["no events"]
+    log = EventLog(tmp_path / "watcher")
+    for kind in (Kind.JOB_STARTED, Kind.JOB_FINISHED):
+        log.append(Event(kind, "2026-01-02T03:04:05+00:00", "FINISH", "cube"))
+    result = cli.run(["events", "--limit=1", f"--config={config}"])
+    assert result.lines == ["2026-01-02T03:04:05+00:00 job_finished cube"]
+
+
+def test_a_test_notification_needs_a_topic(tmp_path: Path) -> None:
+    (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
+        f'[watcher]\nntfy_topic_file = "{tmp_path / "ntfy_topic"}"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(PrinterError, match="no ntfy topic"):
+        cli.run(["watcher", "--test-notification", f"--config={config}"])

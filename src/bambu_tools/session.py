@@ -191,6 +191,16 @@ class PrinterSession:
             raise PrinterError(f"the printer sent no report within {self._timeout_s:g} s")
         return self.state
 
+    def refresh(self, timeout_s: float | None = None) -> bool:
+        """
+        Ask for a full status report and wait for it. False when none arrives in time.
+
+        The status is empty while the answer is awaited, and stays empty without one.
+        """
+        self.state.status.clear()
+        self.request(_PUSH_ALL)
+        return self.wait(lambda: "gcode_state" in self.state.status, timeout_s)
+
     def command(self, section: str, name: str, **fields: object) -> Mapping[str, object] | None:
         """
         Publish the command `name` under `section` and return the printer's reply.

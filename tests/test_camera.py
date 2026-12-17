@@ -15,12 +15,15 @@ STREAM = Stream(322, "/streaming/live/1")
 
 # Stands in for ffmpeg. The directory it is in decides what it does: it writes an image
 # and its arguments, fails after printing the address it was given, or does not return.
+# Asked to describe its RTSP input, it lists a certificate option unless it is "old".
 FAKE_FFMPEG = """#!{python}
 import json, sys, time
 from pathlib import Path
 args = sys.argv[1:]
-url = args[args.index("-i") + 1]
 mode = Path(__file__).parent.name
+if "-h" in args:
+    sys.exit(print("" if mode == "old" else "  -tls_verify  <boolean>  Verify the peer"))
+url = args[args.index("-i") + 1]
 if mode == "fails":
     sys.exit(f"[rtsp] {{url}}: Server returned 401 Unauthorized")
 if mode == "hangs":
@@ -71,6 +74,18 @@ def test_snapshot_gives_ffmpeg_the_stream_address_with_the_code_escaped(
     assert (
         args[args.index("-i") + 1] == "rtsps://bblp:p%40ss%2Fw%3Ard@192.0.2.7:322/streaming/live/1"
     )
+
+
+@pytest.mark.parametrize(
+    ("fake_ffmpeg", "turned_off"), [("works", True), ("old", False)], indirect=["fake_ffmpeg"]
+)
+def test_the_certificate_check_is_turned_off_only_where_ffmpeg_has_the_option(
+    fake_ffmpeg: str, turned_off: bool, tmp_path: Path
+) -> None:
+    output = tmp_path / "frame.jpg"
+    Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, output)
+    args = json.loads(output.with_suffix(".args").read_text("utf-8"))
+    assert ("-tls_verify" in args) is turned_off
 
 
 @pytest.mark.parametrize("fake_ffmpeg", ["fails"], indirect=True)

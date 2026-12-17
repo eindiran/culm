@@ -1,0 +1,111 @@
+"""
+Notifications to the user's phone through an ntfy server.
+
+A notification is one HTTP request to `server/topic`: https://docs.ntfy.sh/publish/. On
+the hosted ntfy.sh anyone who knows the topic can read and write it, so the topic is kept
+in a file like the access code: epistem/watcher-notifies-through-ntfy.md.
+"""
+
+from __future__ import annotations
+
+import base64
+import re
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+DEFAULT_PRIORITY = 3
+# What ntfy accepts as a topic name.
+_TOPIC = re.compile(r"[-_A-Za-z0-9]{1,64}")
+
+
+class NotifyError(Exception):
+    """A notification that was not delivered to the server. Its text never holds the topic."""
+
+
+class Notifier(Protocol):
+    """Something that can tell the user one thing."""
+
+    def send(
+        self, title: str, message: str, *, priority: int = DEFAULT_PRIORITY, image: Path | None
+    ) -> None:
+        """
+        Deliver one notification, with `image` attached when given.
+
+        `message` is one line. `priority` runs from 1 (lowest) to 5. Raises NotifyError.
+        """
+        ...
+
+
+def read_topic(path: Path) -> str | None:
+    """
+    The ntfy topic in `path`, or None when there is no such file.
+
+    Raises NotifyError when the file holds something ntfy would not take as a topic.
+    """
+    try:
+        topic = path.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise NotifyError(f"cannot read {path}: {e}") from e
+    if not _TOPIC.fullmatch(topic):
+        raise NotifyError(
+            f"{path} does not hold an ntfy topic: 1 to 64 letters, digits, dashes or underscores"
+        )
+    return topic
+
+
+def _header(text: str) -> str:
+    """`text` as an HTTP header value: as it is when ASCII, else in RFC 2047 form."""
+    line = " ".join(text.split())
+    if line.isascii():
+        return line
+    return f"=?UTF-8?B?{base64.b64encode(line.encode()).decode()}?="
+
+
+@dataclass(frozen=True)
+class Ntfy:
+    """Publishes to one topic of an ntfy server."""
+
+    topic: str
+    server: str = "https://ntfy.sh"
+    timeout_s: float = 15.0
+
+    def send(
+        self,
+        title: str,
+        message: str,
+        *,
+        priority: int = DEFAULT_PRIORITY,
+        image: Path | None = None,
+    ) -> None:
+        """Publish one notification. With `image` the request body is the file."""
+        if not self.server.startswith(("https://", "http://")):
+            raise NotifyError(f"the ntfy server {self.server!r} is not an http or https address")
+        headers = {"Title": _header(title), "Priority": str(priority)}
+        if image is None:
+            method, body = "POST", message.encode()
+        else:
+            try:
+                method, body = "PUT", image.read_bytes()
+            except OSError as e:
+                raise NotifyError(f"cannot read {image}: {e}") from e
+            headers |= {"Filename": _header(image.name), "Message": _header(message)}
+        request = urllib.request.Request(
+            f"{self.server.rstrip('/')}/{self.topic}", data=body, headers=headers, method=method
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+                response.read()
+        except urllib.error.HTTPError as e:
+            # Not chained, like the cases below: the error holds the address, and so the topic.
+            raise NotifyError(f"the ntfy server answered {e.code} {e.reason}") from None
+        except urllib.error.URLError as e:
+            raise NotifyError(f"cannot reach the ntfy server: {e.reason}") from None
+        except OSError as e:
+            raise NotifyError(f"cannot reach the ntfy server: {e}") from None

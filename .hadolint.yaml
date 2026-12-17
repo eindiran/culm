@@ -1,0 +1,5 @@
+---
+ignored:
+  # Pin apt package versions: Debian's archive drops superseded versions, so exact
+  # pins break the build within weeks. The base image is pinned by digest instead.
+  - DL3008

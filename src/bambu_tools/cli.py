@@ -1,5 +1,6 @@
 """
-The `bambu` command: status, storage, camera and print jobs on a Bambu Lab printer on the LAN.
+The `bambu` command: status, storage, camera, print jobs and the watcher for a Bambu Lab
+printer on the LAN.
 
 Each command prints lines for a person, or one JSON document with `--json`. The exit
 status is 0 on success and 1 when the printer or a check says no. `print` starts a job
@@ -9,11 +10,14 @@ only with `--user-approved`: epistem/print-approval-each-print.md.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,6 +36,7 @@ from bambu_tools.job import (
     read_job,
     slice_problems,
 )
+from bambu_tools.notify import NotifyError, Ntfy, read_topic
 from bambu_tools.session import PrinterSession
 from bambu_tools.slicer import (
     KINDS,
@@ -43,6 +48,8 @@ from bambu_tools.slicer import (
 )
 from bambu_tools.status import as_document, summarize
 from bambu_tools.storage import Storage, check_name
+from bambu_tools.watcher import EventLog, Watcher
+from bambu_tools.watcher import Settings as WatcherSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -61,6 +68,7 @@ class Target:
     ca_file: Path
     timeout_s: float
     limits: Limits
+    watcher: WatcherSettings = field(default_factory=WatcherSettings)
 
     def session(self) -> PrinterSession:
         """Open an MQTT session with the printer."""
@@ -244,6 +252,63 @@ def snapshot(args: argparse.Namespace, target: Target) -> Result:
     return Result(0, document, [f"saved {output} ({size} bytes)"])
 
 
+def _event_lines(events: Sequence[Mapping[str, object]]) -> list[str]:
+    return [
+        " ".join(str(event[key]) for key in ("time", "kind", "job") if event.get(key))
+        for event in events
+    ] or ["no events"]
+
+
+def _interrupt(_signal: int, _frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+def watcher_command(args: argparse.Namespace, target: Target) -> Result:
+    """Follow the printer until interrupted: log its events and notify the user."""
+    settings = target.watcher
+    try:
+        topic = read_topic(settings.ntfy_topic_file.expanduser())
+        notifier = Ntfy(topic, settings.ntfy_server) if topic else None
+        if args.test_notification:
+            if notifier is None:
+                raise PrinterError(f"no ntfy topic: put one in {settings.ntfy_topic_file}")
+            notifier.send("bambu watcher test", "Notifications from the watcher arrive here.")
+            return Result(0, {"sent": True}, ["sent a test notification"])
+    except NotifyError as e:
+        raise PrinterError(str(e)) from e
+    # The events are logged as they happen, which a long run needs to show.
+    logging.getLogger("bambu_tools").setLevel(min(logging.INFO, logging.getLogger().level))
+    if notifier is None:
+        logging.getLogger(__name__).warning(
+            "no ntfy topic in %s: events are logged and not sent", settings.ntfy_topic_file
+        )
+    log = EventLog(settings.data_dir.expanduser())
+    logging.getLogger(__name__).info(
+        "following the printer at %s; notifications are %s",
+        target.host,
+        "off" if notifier is None else "on",
+    )
+    before = len(log.read())
+    deadline = None if args.minutes is None else time.monotonic() + args.minutes * 60
+    if threading.current_thread() is threading.main_thread():
+        # `docker stop` sends SIGTERM.
+        signal.signal(signal.SIGTERM, _interrupt)
+    # An interrupt is how a run without --minutes ends.
+    with contextlib.suppress(KeyboardInterrupt):
+        Watcher(target, log, notifier, settings).run(
+            lambda: deadline is not None and time.monotonic() >= deadline
+        )
+    events = log.read()[before:]
+    return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events))
+
+
+def events_command(args: argparse.Namespace, config: Config) -> Result:
+    """Print the last events of the watcher's log on this machine."""
+    log = EventLog(config.watcher.data_dir.expanduser())
+    events = log.read(args.limit)
+    return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events))
+
+
 def slice_command(args: argparse.Namespace, config: Config) -> Result:
     """Slice a model with Bambu Studio and check the sliced file."""
     if args.model.suffix.lower() in (".step", ".stp"):
@@ -380,6 +445,18 @@ def _parser(
     presets_parser.add_argument("kind", choices=KINDS)
     presets_parser.add_argument("--machine", help="only presets for this printer preset")
     add("mcp", serve_mcp, "Serve the commands as MCP tools over stdio.", local=True)
+
+    watcher_parser = add(
+        "watcher", watcher_command, "Follow the printer: log its events and notify the user."
+    )
+    watcher_parser.add_argument("--minutes", type=float, help="stop after this long")
+    watcher_parser.add_argument(
+        "--test-notification", action="store_true", help="send one notification and exit"
+    )
+    events_parser = add(
+        "events", events_command, "Print the last events of the watcher's log.", local=True
+    )
+    events_parser.add_argument("--limit", type=int, default=20, help="how many events")
     return parser
 
 
@@ -395,6 +472,7 @@ def _target(args: argparse.Namespace, config: Config) -> Target:
         ca_file=config.ca_file.expanduser(),
         timeout_s=args.timeout,
         limits=config.limits,
+        watcher=config.watcher,
     )
 
 
