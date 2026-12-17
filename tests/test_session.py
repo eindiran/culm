@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from culm import session as session_module
-from culm.connection import PrinterError
+from culm.connection import DEFAULT_TIMEOUT_S, PrinterError
 from culm.session import PrinterSession, PrinterState
 
 # A report message, as the printer sends it.
@@ -175,9 +175,11 @@ def test_a_session_subscribes_and_asks_for_firmware_and_status(broker: FakeBroke
     assert (state.modules, state.status["subtask_name"]) == (FIRMWARE["info"]["module"], "cube")
 
 
-def test_the_sessions_timeout_bounds_the_connect_too(broker: FakeBroker) -> None:
+def test_the_sessions_timeout_bounds_the_connect_up_to_the_default(broker: FakeBroker) -> None:
     with _session(timeout_s=0.25):
         assert broker.connect_timeout == 0.25
+    with _session(timeout_s=120.0):
+        assert broker.connect_timeout == DEFAULT_TIMEOUT_S
 
 
 def test_a_refused_login_is_reported(broker: FakeBroker) -> None:

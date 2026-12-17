@@ -135,7 +135,9 @@ class PrinterSession:
         self._client.tls_set_context(context)
         self._client.on_connect = self._on_connect
         self._client.on_message = self._on_message
-        self._client.connect_timeout = timeout_s
+        # paho uses this for each reconnect too, and `close` waits for one that is under
+        # way, so a long timeout for the printer's answers does not lengthen it.
+        self._client.connect_timeout = min(timeout_s, DEFAULT_TIMEOUT_S)
         try:
             self._client.connect(host, MQTT_PORT)
         except OSError as e:
