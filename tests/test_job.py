@@ -40,7 +40,7 @@ def test_read_job_reads_a_gcode_longer_than_one_piece(
 ) -> None:
     whole = read_job(sliced_file())
     # Small enough that every line of the config block spans several pieces.
-    monkeypatch.setattr(job_module, "_CHUNK_BYTES", 7)
+    monkeypatch.setattr(job_module, "CHUNK_BYTES", 7)
     assert read_job(sliced_file()) == whole
     assert whole.md5_matches
 

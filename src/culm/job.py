@@ -31,7 +31,7 @@ _SIGNATURE_REQUIRED = 0x20000000
 # epistem/studio-cli-ignores-preset-inheritance.md
 _GENERIC_START_GCODE = "G28 ; home all axes"
 # How much of the G-code is read at a time.
-_CHUNK_BYTES = 1 << 20
+CHUNK_BYTES = 1 << 20
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ def _scan_gcode(source: IO[bytes]) -> tuple[dict[str, str], str]:
     digest = hashlib.md5()
     block = _ConfigBlock()
     rest = b""
-    while chunk := source.read(_CHUNK_BYTES):
+    while chunk := source.read(CHUNK_BYTES):
         digest.update(chunk)
         if block.ended:
             continue

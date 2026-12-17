@@ -198,10 +198,10 @@ def test_main_answers_a_bad_command_line_with_status_2(
 def test_main_ends_quietly_when_interrupted(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def interrupted(_args: argparse.Namespace) -> cli.Result:
+    def interrupted(_path: Path) -> cli.Config:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cli, "_dispatch", interrupted)
+    monkeypatch.setattr(cli, "load_config", interrupted)
     assert cli.main(["status"]) == EXIT_INTERRUPTED
     assert capsys.readouterr() == ("", "")
 
