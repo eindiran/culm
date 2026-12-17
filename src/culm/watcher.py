@@ -291,13 +291,25 @@ class EventLog:
     def read(self, limit: int | None = None) -> list[dict[str, object]]:
         """
         The last `limit` events, oldest first; all of them when `limit` is None.
+
+        A line that is not a JSON object is left out: a write that a power loss cut short
+        leaves one.
         """
         try:
-            lines = self.file.read_text(encoding="utf-8").splitlines()
+            lines = self.file.read_text(encoding="utf-8", errors="replace").splitlines()
         except FileNotFoundError:
             return []
-        chosen = lines if limit is None else lines[-limit:] if limit else []
-        return [json.loads(line) for line in chosen if line.strip()]
+        events = []
+        for number, line in enumerate(lines, 1):
+            try:
+                event = json.loads(line) if line.strip() else None
+            except json.JSONDecodeError:
+                event = line
+            if isinstance(event, dict):
+                events.append(event)
+            elif event is not None:
+                logger.warning("%s: line %d is not an event", self.file, number)
+        return events if limit is None else events[-limit:] if limit else []
 
     def snapshot_path(self, event: Event) -> Path:
         """
