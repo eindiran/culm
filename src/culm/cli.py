@@ -292,7 +292,9 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
     Follow the current job until the printer is idle again or time runs out.
 
     With `--job` the printer counts as done only when it is idle and its job has that
-    name, so a watch that starts before the printer has begun the job waits for it.
+    name, so a watch that starts before the printer has begun the job waits for it. The
+    name is all it has to go by: when the job before had the same name and the printer
+    has not begun, the watch takes that job's end for this one's.
     """
     changes: list[dict[str, object]] = []
     deadline = time.monotonic() + args.minutes * 60
@@ -672,7 +674,8 @@ def _parser(
     watch_parser.add_argument(
         "--job",
         metavar="NAME",
-        help="wait for the job of this name, as print gives it, and follow that one",
+        help="wait for the job of this name, as print gives it, and follow that one; "
+        "a job printed again under one name is not told from the time before",
     )
     for name in ("pause", "resume", "stop"):
         add(name, _job_control(name), f"Send {name} for the current job.")
