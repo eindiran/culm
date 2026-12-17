@@ -1,4 +1,6 @@
-"""Tests for the print gates and the snapshot command, with the printer replaced by fakes."""
+"""
+Tests for the print gates and the snapshot command, with the printer replaced by fakes.
+"""
 
 import argparse
 from collections.abc import Callable

@@ -1,4 +1,6 @@
-"""Tests for the status summary."""
+"""
+Tests for the status summary.
+"""
 
 from culm import status
 from culm.session import PrinterState

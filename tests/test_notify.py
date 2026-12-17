@@ -1,4 +1,6 @@
-"""Tests for the ntfy notifier against an HTTP server on the loopback address."""
+"""
+Tests for the ntfy notifier against an HTTP server on the loopback address.
+"""
 
 import http.server
 import threading
@@ -14,7 +16,9 @@ TOPIC = "culm-Zm9vYmFy_1"
 
 
 class Recorder(http.server.HTTPServer):
-    """Keeps each request it gets and answers with `status`."""
+    """
+    Keeps each request it gets and answers with `status`.
+    """
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
@@ -40,7 +44,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     do_PUT = _record  # noqa: N815
 
     def log_message(self, format: str, *args: object) -> None:
-        """Print nothing for a request."""
+        """
+        Print nothing for a request.
+        """
 
 
 @pytest.fixture

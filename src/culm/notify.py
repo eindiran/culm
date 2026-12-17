@@ -24,11 +24,15 @@ _TOPIC = re.compile(r"[-_A-Za-z0-9]{1,64}")
 
 
 class NotifyError(Exception):
-    """A notification that was not delivered to the server. Its text never holds the topic."""
+    """
+    A notification that was not delivered to the server. Its text never holds the topic.
+    """
 
 
 class Notifier(Protocol):
-    """Something that can tell the user one thing."""
+    """
+    Something that can tell the user one thing.
+    """
 
     def send(
         self, title: str, message: str, *, priority: int = DEFAULT_PRIORITY, image: Path | None
@@ -61,7 +65,9 @@ def read_topic(path: Path) -> str | None:
 
 
 def _header(text: str) -> str:
-    """`text` as an HTTP header value: as it is when ASCII, else in RFC 2047 form."""
+    """
+    `text` as an HTTP header value: as it is when ASCII, else in RFC 2047 form.
+    """
     line = " ".join(text.split())
     if line.isascii():
         return line
@@ -70,7 +76,9 @@ def _header(text: str) -> str:
 
 @dataclass(frozen=True)
 class Ntfy:
-    """Publishes to one topic of an ntfy server."""
+    """
+    Publishes to one topic of an ntfy server.
+    """
 
     topic: str
     server: str = "https://ntfy.sh"
@@ -84,7 +92,9 @@ class Ntfy:
         priority: int = DEFAULT_PRIORITY,
         image: Path | None = None,
     ) -> None:
-        """Publish one notification. With `image` the request body is the file."""
+        """
+        Publish one notification. With `image` the request body is the file.
+        """
         if not self.server.startswith(("https://", "http://")):
             raise NotifyError(f"the ntfy server {self.server!r} is not an http or https address")
         headers = {"Title": _header(title), "Priority": str(priority)}

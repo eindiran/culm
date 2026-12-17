@@ -1,4 +1,6 @@
-"""Tests for reading a certificate's name and the access code file."""
+"""
+Tests for reading a certificate's name and the access code file.
+"""
 
 from pathlib import Path
 

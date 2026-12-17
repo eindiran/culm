@@ -1,4 +1,6 @@
-"""What every connection to a printer needs: its TLS context, serial number and access code."""
+"""
+What every connection to a printer needs: its TLS context, serial number and access code.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +23,9 @@ DEFAULT_TIMEOUT_S = 15.0
 
 
 class PrinterError(Exception):
-    """A failure to report to the user as one line, without a traceback."""
+    """
+    A failure to report to the user as one line, without a traceback.
+    """
 
 
 def build_tls_context(ca_file: Path) -> ssl.SSLContext:
@@ -45,7 +49,9 @@ def build_tls_context(ca_file: Path) -> ssl.SSLContext:
 
 
 def common_name(cert: Mapping[str, object] | None) -> str:
-    """Common name of a certificate in the form `ssl.SSLSocket.getpeercert()` returns."""
+    """
+    Common name of a certificate in the form `ssl.SSLSocket.getpeercert()` returns.
+    """
     subject = cert.get("subject") if cert else None
     for rdn in subject if isinstance(subject, tuple) else ():
         for attribute in rdn if isinstance(rdn, tuple) else ():
@@ -74,7 +80,9 @@ def read_serial(host: str, context: ssl.SSLContext, timeout_s: float) -> str:
 
 
 def read_access_code(path: Path) -> str:
-    """Access code from `path`, without surrounding whitespace."""
+    """
+    Access code from `path`, without surrounding whitespace.
+    """
     try:
         code = path.read_text(encoding="utf-8").strip()
     except FileNotFoundError as e:

@@ -24,7 +24,9 @@ FRAME = b"\xff\xd8 a camera frame"
 
 @pytest.fixture
 def common(tmp_path: Path) -> list[str]:
-    """Options that point every command at a config for a printer that does not exist."""
+    """
+    Options that point every command at a config for a printer that does not exist.
+    """
     (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
     config = tmp_path / "config.toml"
     config.write_text(
@@ -37,7 +39,9 @@ def common(tmp_path: Path) -> list[str]:
 
 @pytest.fixture
 def target(idle_h2s: PrinterState, monkeypatch: pytest.MonkeyPatch) -> FakeTarget:
-    """Fakes that the commands get in place of connections to a printer."""
+    """
+    Fakes that the commands get in place of connections to a printer.
+    """
     idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://printer.test:322/streaming/live/1"}
     fake = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS", "err_code": 0}))
     monkeypatch.setattr(cli, "Target", lambda **_settings: fake)

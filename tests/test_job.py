@@ -1,4 +1,6 @@
-"""Tests for reading a sliced file and for the checks that guard a print start."""
+"""
+Tests for reading a sliced file and for the checks that guard a print start.
+"""
 
 from collections.abc import Callable
 from pathlib import Path

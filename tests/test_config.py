@@ -1,4 +1,6 @@
-"""Tests for reading the settings file."""
+"""
+Tests for reading the settings file.
+"""
 
 from pathlib import Path
 

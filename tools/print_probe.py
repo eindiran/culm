@@ -44,10 +44,14 @@ FOLLOWED = ("gcode_state", "stg_cur", "print_error", "layer_num")
 
 
 class Session:
-    """An MQTT session that keeps the printer's latest status and its command replies."""
+    """
+    An MQTT session that keeps the printer's latest status and its command replies.
+    """
 
     def __init__(self, host: str, serial: str, access_code: str, ca_file: Path) -> None:
-        """Connect to the broker at `host`. The login result arrives in `wait`."""
+        """
+        Connect to the broker at `host`. The login result arrives in `wait`.
+        """
         self.status: dict[str, object] = {}
         self.replies: dict[str, Mapping[str, object]] = {}
         self._serial = serial
@@ -79,16 +83,22 @@ class Session:
         self._events.put(bytes(message.payload))
 
     def close(self) -> None:
-        """Disconnect from the broker."""
+        """
+        Disconnect from the broker.
+        """
         self._client.disconnect()
         self._client.loop_stop()
 
     def request(self, payload: Mapping[str, object]) -> None:
-        """Publish one request to the printer."""
+        """
+        Publish one request to the printer.
+        """
         self._client.publish(f"device/{self._serial}/request", json.dumps(payload))
 
     def wait(self, done: Callable[[], bool], timeout_s: float) -> bool:
-        """Handle what the printer sends until `done()` holds. False when time ran out."""
+        """
+        Handle what the printer sends until `done()` holds. False when time ran out.
+        """
         deadline = time.monotonic() + timeout_s
         while not done():
             try:
@@ -116,11 +126,15 @@ class Session:
                 self.status.update(fields)
 
     def followed(self) -> tuple[object, ...]:
-        """The values of the status fields that `start` reports while it follows a print."""
+        """
+        The values of the status fields that `start` reports while it follows a print.
+        """
         return tuple(self.status.get(key) for key in FOLLOWED)
 
     def wait_for_change(self, seen: tuple[object, ...], timeout_s: float) -> bool:
-        """Wait until the followed fields differ from `seen`. False when time ran out."""
+        """
+        Wait until the followed fields differ from `seen`. False when time ran out.
+        """
         return self.wait(lambda: self.followed() != seen, timeout_s)
 
 
@@ -162,7 +176,9 @@ def project_file(name: str, plate: int) -> dict[str, object]:
 
 
 def describe(reply: Mapping[str, object] | None) -> str:
-    """The fields of a command reply that say whether the printer accepted it."""
+    """
+    The fields of a command reply that say whether the printer accepted it.
+    """
     if reply is None:
         return "none"
     fields = [f"{key}={reply[key]}" for key in ("result", "reason", "err_code") if key in reply]
@@ -170,7 +186,9 @@ def describe(reply: Mapping[str, object] | None) -> str:
 
 
 def start(session: Session, name: str, plate: int, follow_s: float) -> int:
-    """Start the print and follow it. Returns 0 when the printer left its idle state."""
+    """
+    Start the print and follow it. Returns 0 when the printer left its idle state.
+    """
     session.wait(lambda: "gcode_state" in session.status, REPLY_TIMEOUT_S)
     before = session.status.get("gcode_state")
     print(f"state before: {before}")
@@ -190,7 +208,9 @@ def start(session: Session, name: str, plate: int, follow_s: float) -> int:
 
 
 def stop(session: Session) -> int:
-    """Stop the running print. Returns 0 when the printer replied."""
+    """
+    Stop the running print. Returns 0 when the printer replied.
+    """
     session.wait(lambda: "gcode_state" in session.status, REPLY_TIMEOUT_S)
     print(f"state before: {session.status.get('gcode_state')}")
     session.request({"print": {"sequence_id": "0", "command": "stop", "param": ""}})
@@ -202,7 +222,9 @@ def stop(session: Session) -> int:
 
 
 def main() -> int:
-    """Run the command named on the command line."""
+    """
+    Run the command named on the command line.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="IP address or hostname of the printer")
     parser.add_argument("--access-code-file", type=Path, default=DEFAULT_ACCESS_CODE_FILE)

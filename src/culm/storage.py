@@ -27,7 +27,9 @@ _TIMEOUT_NOT_GIVEN = -999
 
 
 class ImplicitFTPS(ftplib.FTP_TLS):
-    """FTP over TLS where the control connection is encrypted from its first byte."""
+    """
+    FTP over TLS where the control connection is encrypted from its first byte.
+    """
 
     def connect(
         self,
@@ -36,7 +38,9 @@ class ImplicitFTPS(ftplib.FTP_TLS):
         timeout: float = _TIMEOUT_NOT_GIVEN,
         source_address: tuple[str, int] | None = None,
     ) -> str:
-        """Open the control connection and finish the TLS handshake before the banner."""
+        """
+        Open the control connection and finish the TLS handshake before the banner.
+        """
         self.host = host or self.host
         self.port = port or self.port
         if timeout != _TIMEOUT_NOT_GIVEN:
@@ -51,7 +55,9 @@ class ImplicitFTPS(ftplib.FTP_TLS):
     def ntransfercmd(
         self, cmd: str, rest: int | str | None = None
     ) -> tuple[socket.socket, int | None]:
-        """Open a data connection that resumes the control connection's TLS session."""
+        """
+        Open a data connection that resumes the control connection's TLS session.
+        """
         conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)
         if isinstance(self.sock, ssl.SSLSocket):
             conn = self.context.wrap_socket(conn, session=self.sock.session)
@@ -60,27 +66,37 @@ class ImplicitFTPS(ftplib.FTP_TLS):
 
 @dataclass(frozen=True)
 class StoredFile:
-    """A file in the root of the printer's storage."""
+    """
+    A file in the root of the printer's storage.
+    """
 
     name: str
     size: int
-    """Size in bytes."""
+    """
+    Size in bytes.
+    """
 
 
 def check_name(name: str) -> str:
-    """`name` when it can name a file in the storage root. Raises `PrinterError` otherwise."""
+    """
+    `name` when it can name a file in the storage root. Raises `PrinterError` otherwise.
+    """
     if not name or "/" in name or "\\" in name or name.startswith(".") or not name.isprintable():
         raise PrinterError(f"{name!r} is not a plain file name")
     return name
 
 
 class Storage:
-    """A logged-in FTPS connection to the printer's storage. Use it as a context manager."""
+    """
+    A logged-in FTPS connection to the printer's storage. Use it as a context manager.
+    """
 
     def __init__(
         self, host: str, access_code: str, ca_file: Path, *, timeout_s: float = DEFAULT_TIMEOUT_S
     ) -> None:
-        """Connect and log in. Raises `PrinterError` when either fails."""
+        """
+        Connect and log in. Raises `PrinterError` when either fails.
+        """
         self._ftp = ImplicitFTPS(context=build_tls_context(ca_file))
         try:
             self._ftp.connect(host, FTPS_PORT, timeout_s)
@@ -103,14 +119,18 @@ class Storage:
         self.close()
 
     def close(self) -> None:
-        """End the session. A server that has already gone away is not an error."""
+        """
+        End the session. A server that has already gone away is not an error.
+        """
         try:
             self._ftp.quit()
         except (ftplib.Error, OSError):
             self._ftp.close()
 
     def files(self) -> list[StoredFile]:
-        """Files in the storage root, by name. Directories are left out."""
+        """
+        Files in the storage root, by name. Directories are left out.
+        """
         try:
             names = self._ftp.nlst()
         except (ftplib.Error, OSError) as e:
@@ -154,7 +174,9 @@ class Storage:
         return StoredFile(name, expected)
 
     def delete(self, name: str) -> None:
-        """Delete the file `name` from the storage root."""
+        """
+        Delete the file `name` from the storage root.
+        """
         check_name(name)
         try:
             self._ftp.delete(f"/{name}")

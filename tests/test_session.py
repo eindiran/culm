@@ -1,4 +1,6 @@
-"""Tests for how report messages are merged into a printer's state."""
+"""
+Tests for how report messages are merged into a printer's state.
+"""
 
 import json
 

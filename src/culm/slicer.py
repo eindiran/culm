@@ -39,44 +39,64 @@ _INDEX_LISTS = {
 
 @dataclass(frozen=True)
 class SlicerSettings:
-    """Which Bambu Studio to run and which presets to slice with. None means the default."""
+    """
+    Which Bambu Studio to run and which presets to slice with. None means the default.
+    """
 
     studio_app: Path = DEFAULT_STUDIO_APP
     machine: str | None = None
-    """Printer preset, such as `Bambu Lab H2S 0.4 nozzle`. It has no default."""
+    """
+    Printer preset, such as `Bambu Lab H2S 0.4 nozzle`. It has no default.
+    """
     process: str | None = None
-    """Defaults to the printer preset's `default_print_profile`."""
+    """
+    Defaults to the printer preset's `default_print_profile`.
+    """
     filament: str | None = None
-    """Defaults to the first of the printer preset's `default_filament_profile`."""
+    """
+    Defaults to the first of the printer preset's `default_filament_profile`.
+    """
     bed_type: str | None = None
-    """Build plate, such as `Textured PEI Plate`. Defaults to the printer model's."""
+    """
+    Build plate, such as `Textured PEI Plate`. Defaults to the printer model's.
+    """
 
     @property
     def profiles(self) -> Path:
-        """Directory of the presets that this Bambu Studio ships for Bambu printers."""
+        """
+        Directory of the presets that this Bambu Studio ships for Bambu printers.
+        """
         return self.studio_app / "Resources" / "profiles" / "BBL"
 
     @property
     def executable(self) -> Path:
-        """The Bambu Studio binary."""
+        """
+        The Bambu Studio binary.
+        """
         return self.studio_app / "MacOS" / "BambuStudio"
 
 
 @dataclass(frozen=True)
 class Presets:
-    """The merged presets of one slice, by kind, and the build plate."""
+    """
+    The merged presets of one slice, by kind, and the build plate.
+    """
 
     merged: Mapping[str, Mapping[str, object]]
     bed_type: str
 
     def name(self, kind: str) -> str:
-        """Name of the preset of `kind`."""
+        """
+        Name of the preset of `kind`.
+        """
         return str(self.merged[kind].get("name"))
 
 
 @dataclass(frozen=True)
 class SliceReport:
-    """A finished slice: where the file is, what it was sliced with, and any warnings."""
+    """
+    A finished slice: where the file is, what it was sliced with, and any warnings.
+    """
 
     output: Path
     presets: Presets
@@ -141,7 +161,9 @@ def flatten(profiles: Path, kind: str, name: str) -> dict[str, object]:
 
 
 def preset_names(profiles: Path, kind: str) -> list[str]:
-    """Names of the presets of `kind` that a user can select, in order."""
+    """
+    Names of the presets of `kind` that a user can select, in order.
+    """
     return [
         name
         for name in sorted(_index(profiles)[kind])
@@ -200,7 +222,9 @@ def resolve(settings: SlicerSettings) -> Presets:
 def studio_command(
     executable: Path, preset_files: Mapping[str, Path], bed_type: str, model: Path, workdir: Path
 ) -> list[str]:
-    """The Bambu Studio command line that slices `model` into `workdir`."""
+    """
+    The Bambu Studio command line that slices `model` into `workdir`.
+    """
     return [
         str(executable),
         "--curr-bed-type",

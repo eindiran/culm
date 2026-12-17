@@ -33,7 +33,9 @@ SHOWN = "stream=codec_name,profile,width,height,avg_frame_rate"
 
 
 def ffprobe(url: str, options: list[str], hidden: dict[str, str]) -> str:
-    """The stream ffprobe finds at `url` with `options`, or the errors it prints."""
+    """
+    The stream ffprobe finds at `url` with `options`, or the errors it prints.
+    """
     command = ["ffprobe", "-v", "error", "-rtsp_transport", "tcp", *options]
     command += ["-select_streams", "v:0", "-show_entries", SHOWN, "-of", "csv=p=0", url]
     done = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
@@ -46,7 +48,9 @@ def ffprobe(url: str, options: list[str], hidden: dict[str, str]) -> str:
 
 
 def rtsp_reply(host: str, ca_file: Path, method: str, url: str) -> str:
-    """The status line of the printer's reply to one request, with where it points."""
+    """
+    The status line of the printer's reply to one request, with where it points.
+    """
     request = f"{method} {url} RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: camera_probe\r\n\r\n"
     with (
         socket.create_connection((host, RTSPS_PORT), timeout=TIMEOUT_S) as raw,
@@ -66,7 +70,9 @@ def rtsp_reply(host: str, ca_file: Path, method: str, url: str) -> str:
 
 
 def main() -> int:
-    """Run the checks against the printer named on the command line."""
+    """
+    Run the checks against the printer named on the command line.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="IP address or hostname of the printer")
     parser.add_argument("--access-code-file", type=Path, default=DEFAULT_ACCESS_CODE_FILE)

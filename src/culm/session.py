@@ -47,22 +47,34 @@ _STATUS_COMMAND = "push_status"
 
 @dataclass
 class PrinterState:
-    """What the printer sent, merged across report messages."""
+    """
+    What the printer sent, merged across report messages.
+    """
 
     modules: list[dict[str, object]] = field(default_factory=list)
-    """Entries of the get_version reply: name, sw_ver, hw_ver, sn."""
+    """
+    Entries of the get_version reply: name, sw_ver, hw_ver, sn.
+    """
     status: dict[str, object] = field(default_factory=dict)
-    """The `print` object of status reports. Later reports overwrite the keys they carry."""
+    """
+    The `print` object of status reports. Later reports overwrite the keys they carry.
+    """
     replies: dict[str, dict[str, object]] = field(default_factory=dict)
-    """The printer's latest reply to each command, by command name."""
+    """
+    The printer's latest reply to each command, by command name.
+    """
 
     @property
     def complete(self) -> bool:
-        """Whether both the firmware list and a status with a print state have arrived."""
+        """
+        Whether both the firmware list and a status with a print state have arrived.
+        """
         return bool(self.modules) and "gcode_state" in self.status
 
     def merge(self, payload: bytes) -> None:
-        """Fold one report message in. A message of another kind is ignored."""
+        """
+        Fold one report message in. A message of another kind is ignored.
+        """
         try:
             message = json.loads(payload)
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -82,7 +94,9 @@ class PrinterState:
 
 
 class PrinterSession:
-    """A logged-in MQTT connection to one printer. Use it as a context manager."""
+    """
+    A logged-in MQTT connection to one printer. Use it as a context manager.
+    """
 
     def __init__(
         self,
@@ -147,12 +161,16 @@ class PrinterSession:
         self._events.put(bytes(message.payload))
 
     def close(self) -> None:
-        """Disconnect from the broker."""
+        """
+        Disconnect from the broker.
+        """
         self._client.disconnect()
         self._client.loop_stop()
 
     def request(self, payload: Mapping[str, object]) -> None:
-        """Publish one request to the printer."""
+        """
+        Publish one request to the printer.
+        """
         self._client.publish(f"device/{self.serial}/request", json.dumps(payload))
 
     def wait(self, done: Callable[[], bool], timeout_s: float | None = None) -> bool:

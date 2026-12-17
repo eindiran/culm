@@ -26,7 +26,9 @@ CUBE_MM = 20
 
 
 def write_cube(path: Path) -> None:
-    """Write an ASCII STL of a cube with one corner at the origin."""
+    """
+    Write an ASCII STL of a cube with one corner at the origin.
+    """
     corners = [(x, y, z) for x in (0, CUBE_MM) for y in (0, CUBE_MM) for z in (0, CUBE_MM)]
     faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
     lines = ["solid cube"]
@@ -40,7 +42,9 @@ def write_cube(path: Path) -> None:
 
 
 def slice_cube(studio: Path, presets: dict[str, Path], workdir: Path) -> str:
-    """Slice the cube with the given preset files and describe the outcome in one line."""
+    """
+    Slice the cube with the given preset files and describe the outcome in one line.
+    """
     workdir.mkdir()
     cube = workdir / "cube.stl"
     write_cube(cube)
@@ -91,7 +95,9 @@ def _setting(gcode: str, key: str) -> str:
 
 
 def main() -> int:
-    """Run both slices and print one line for each."""
+    """
+    Run both slices and print one line for each.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--studio-app", type=Path, default=STUDIO_APP)
     parser.add_argument("--machine", default="Bambu Lab H2S 0.4 nozzle")

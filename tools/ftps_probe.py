@@ -38,7 +38,9 @@ UPLOAD_TIMEOUT_S = 60.0
 def probe(
     ftp: ImplicitFTPS, host: str, access_code: str, *, upload: bool, tls_shutdown: bool
 ) -> None:
-    """Log in and print what the server reports. Raises `ftplib.Error` or `OSError`."""
+    """
+    Log in and print what the server reports. Raises `ftplib.Error` or `OSError`.
+    """
     print(f"server: {ftp.connect(host, FTPS_PORT, TIMEOUT_S)}")
     tls_version = ftp.sock.version() if isinstance(ftp.sock, ssl.SSLSocket) else None
     print(f"tls: {tls_version}, chain verified")
@@ -93,7 +95,9 @@ def upload_test(ftp: ImplicitFTPS, *, tls_shutdown: bool) -> None:
 
 
 def main() -> int:
-    """Run the probe against the printer named on the command line."""
+    """
+    Run the probe against the printer named on the command line.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="IP address or hostname of the printer")
     parser.add_argument("--access-code-file", type=Path, default=DEFAULT_ACCESS_CODE_FILE)

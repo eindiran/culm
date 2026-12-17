@@ -1,4 +1,6 @@
-"""Tests for preset merging and for running the slicer, with Bambu Studio replaced by a fake."""
+"""
+Tests for preset merging and for running the slicer, with Bambu Studio replaced by a fake.
+"""
 
 import json
 import sys
@@ -78,7 +80,9 @@ else:
 
 @pytest.fixture
 def studio_app(tmp_path: Path) -> Path:
-    """A directory laid out like Bambu Studio's app bundle, with a few presets."""
+    """
+    A directory laid out like Bambu Studio's app bundle, with a few presets.
+    """
     app = tmp_path / "Studio.app" / "Contents"
     profiles = app / "Resources" / "profiles" / "BBL"
     index: dict[str, list[dict[str, object]]] = {}

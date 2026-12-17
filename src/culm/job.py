@@ -38,7 +38,9 @@ _GENERIC_START_GCODE = "G28 ; home all axes"
 
 @dataclass(frozen=True)
 class Limits:
-    """Per-job limits. None means no limit."""
+    """
+    Per-job limits. None means no limit.
+    """
 
     max_print_minutes: float | None = None
     max_filament_grams: float | None = None
@@ -46,26 +48,38 @@ class Limits:
 
 @dataclass(frozen=True)
 class PrintJob:
-    """One plate of a sliced file. A value the file does not state is None."""
+    """
+    One plate of a sliced file. A value the file does not state is None.
+    """
 
     plate: int
     settings: Mapping[str, str]
-    """The slicer settings written in the G-code's config block."""
+    """
+    The slicer settings written in the G-code's config block.
+    """
     filament_types: tuple[str, ...]
-    """Material of each filament the plate uses, such as PLA."""
+    """
+    Material of each filament the plate uses, such as PLA.
+    """
     print_seconds: int | None
     filament_grams: float | None
     md5_matches: bool
-    """Whether the G-code matches the checksum stored beside it."""
+    """
+    Whether the G-code matches the checksum stored beside it.
+    """
 
     @property
     def printer_model(self) -> str | None:
-        """The printer the file was sliced for, such as `Bambu Lab H2S`."""
+        """
+        The printer the file was sliced for, such as `Bambu Lab H2S`.
+        """
         return self.settings.get("printer_model")
 
     @property
     def bed_type(self) -> str | None:
-        """The build plate the file was sliced for, such as `Textured PEI Plate`."""
+        """
+        The build plate the file was sliced for, such as `Textured PEI Plate`.
+        """
         return self.settings.get("curr_bed_type")
 
 
@@ -144,7 +158,9 @@ def read_job(path: Path, plate: int = 1) -> PrintJob:
 
 
 def external_spool(status: Mapping[str, object]) -> Mapping[str, object] | None:
-    """The `vir_slot` entry of a status report that describes the external spool, if any."""
+    """
+    The `vir_slot` entry of a status report that describes the external spool, if any.
+    """
     match status.get("vir_slot"):
         case list(slots):
             for slot in slots:
@@ -162,7 +178,9 @@ def _has_ams(status: Mapping[str, object]) -> bool:
 
 
 def printer_problems(state: PrinterState) -> list[str]:
-    """Reasons the printer cannot take a job now, from its reported state."""
+    """
+    Reasons the printer cannot take a job now, from its reported state.
+    """
     status = state.status
     problems = []
     gcode_state = status.get("gcode_state")
@@ -189,7 +207,9 @@ def printer_problems(state: PrinterState) -> list[str]:
 
 
 def job_problems(job: PrintJob, state: PrinterState, limits: Limits) -> list[str]:
-    """Reasons the job does not fit the printer or the limits."""
+    """
+    Reasons the job does not fit the printer or the limits.
+    """
     problems = []
     status = state.status
     match firmware_module(state.modules):
@@ -228,7 +248,9 @@ def _filament_problems(job: PrintJob, status: Mapping[str, object]) -> list[str]
 
 
 def slice_problems(job: PrintJob) -> list[str]:
-    """Reasons the file is not a sound slice, whatever printer it is for."""
+    """
+    Reasons the file is not a sound slice, whatever printer it is for.
+    """
     problems = []
     if not job.md5_matches:
         problems.append("the G-code does not match the checksum stored in the file")

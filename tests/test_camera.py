@@ -1,4 +1,6 @@
-"""Tests for reading the stream's address and taking a snapshot, with ffmpeg replaced by a fake."""
+"""
+Tests for reading the stream's address and taking a snapshot, with ffmpeg replaced by a fake.
+"""
 
 import json
 import sys
@@ -36,7 +38,9 @@ output.with_suffix(".args").write_text(json.dumps(args))
 
 @pytest.fixture
 def fake_ffmpeg(tmp_path: Path, request: pytest.FixtureRequest) -> str:
-    """Path of a fake ffmpeg that behaves as the test's `mode` parameter says."""
+    """
+    Path of a fake ffmpeg that behaves as the test's `mode` parameter says.
+    """
     executable = tmp_path / getattr(request, "param", "works") / "ffmpeg"
     executable.parent.mkdir()
     executable.write_text(FAKE_FFMPEG.format(python=sys.executable), encoding="utf-8")

@@ -43,7 +43,9 @@ DEFAULT_CONFIG_FILE = Path("~/.config/culm/config.toml")
 
 @dataclass(frozen=True)
 class Config:
-    """Settings, with the defaults for the keys the file leaves out."""
+    """
+    Settings, with the defaults for the keys the file leaves out.
+    """
 
     host: str | None = None
     access_code_file: Path = DEFAULT_ACCESS_CODE_FILE

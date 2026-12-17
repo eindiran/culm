@@ -46,10 +46,14 @@ HOLD_S = 2.0
 
 
 class Printer:
-    """An MQTT session that tracks the printer's lights and its last `ledctrl` reply."""
+    """
+    An MQTT session that tracks the printer's lights and its last `ledctrl` reply.
+    """
 
     def __init__(self, host: str, serial: str, access_code: str, ca_file: Path) -> None:
-        """Connect to the broker at `host`. The login result arrives in `wait`."""
+        """
+        Connect to the broker at `host`. The login result arrives in `wait`.
+        """
         self.lights: dict[str, str] = {}
         self.reply: Mapping[str, object] | None = None
         self._serial = serial
@@ -81,16 +85,22 @@ class Printer:
         self._events.put(bytes(message.payload))
 
     def close(self) -> None:
-        """Disconnect from the broker."""
+        """
+        Disconnect from the broker.
+        """
         self._client.disconnect()
         self._client.loop_stop()
 
     def request(self, payload: Mapping[str, object]) -> None:
-        """Publish one request to the printer."""
+        """
+        Publish one request to the printer.
+        """
         self._client.publish(f"device/{self._serial}/request", json.dumps(payload))
 
     def wait(self, done: Callable[[], bool], timeout_s: float) -> bool:
-        """Handle what the printer sends until `done()` holds. False when time ran out."""
+        """
+        Handle what the printer sends until `done()` holds. False when time ran out.
+        """
         deadline = time.monotonic() + timeout_s
         while not done():
             try:
@@ -121,7 +131,9 @@ class Printer:
                 self.reply = reply
 
     def switch(self, node: str, mode: str, timeout_s: float) -> str:
-        """Send one `ledctrl` and describe the reply and the mode the printer then reports."""
+        """
+        Send one `ledctrl` and describe the reply and the mode the printer then reports.
+        """
         self.reply = None
         self.request(
             {
@@ -149,7 +161,9 @@ class Printer:
 
 
 def describe(reply: Mapping[str, object] | None) -> str:
-    """The fields of a command reply that say whether the printer accepted it."""
+    """
+    The fields of a command reply that say whether the printer accepted it.
+    """
     if reply is None:
         return "none"
     fields = [f"{key}={reply[key]}" for key in ("result", "reason", "err_code") if reply.get(key)]
@@ -157,7 +171,9 @@ def describe(reply: Mapping[str, object] | None) -> str:
 
 
 def main() -> int:
-    """Run the probe. Returns 0 when the printer reported both changes, 1 otherwise."""
+    """
+    Run the probe. Returns 0 when the printer reported both changes, 1 otherwise.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="IP address or hostname of the printer")
     parser.add_argument("--node", default="chamber_light", help="light to switch")

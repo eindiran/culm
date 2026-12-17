@@ -61,7 +61,9 @@ _WATCHED = ("gcode_state", "stg_cur", "layer_num", "print_error")
 
 @dataclass(frozen=True)
 class Target:
-    """The printer a command talks to, and the settings that apply to it."""
+    """
+    The printer a command talks to, and the settings that apply to it.
+    """
 
     host: str
     access_code: str
@@ -71,21 +73,29 @@ class Target:
     watcher: WatcherSettings = field(default_factory=WatcherSettings)
 
     def session(self) -> PrinterSession:
-        """Open an MQTT session with the printer."""
+        """
+        Open an MQTT session with the printer.
+        """
         return PrinterSession(self.host, self.access_code, self.ca_file, timeout_s=self.timeout_s)
 
     def storage(self) -> Storage:
-        """Open an FTPS session with the printer's storage."""
+        """
+        Open an FTPS session with the printer's storage.
+        """
         return Storage(self.host, self.access_code, self.ca_file, timeout_s=self.timeout_s)
 
     def camera(self) -> Camera:
-        """The printer's camera, with the timeout bounding one snapshot."""
+        """
+        The printer's camera, with the timeout bounding one snapshot.
+        """
         return Camera(self.host, self.access_code, timeout_s=self.timeout_s)
 
 
 @dataclass
 class Result:
-    """What a command reports: its exit status, its JSON document and its text lines."""
+    """
+    What a command reports: its exit status, its JSON document and its text lines.
+    """
 
     code: int
     document: dict[str, object]
@@ -124,7 +134,9 @@ def _job_lines(document: Mapping[str, object]) -> list[str]:
 
 
 def status(_args: argparse.Namespace, target: Target) -> Result:
-    """Report the printer's firmware, state and whether it can take a job."""
+    """
+    Report the printer's firmware, state and whether it can take a job.
+    """
     with target.session() as session:
         state = session.wait_for_state()
         problems = printer_problems(state)
@@ -134,7 +146,9 @@ def status(_args: argparse.Namespace, target: Target) -> Result:
 
 
 def files(args: argparse.Namespace, target: Target) -> Result:
-    """List the files in the printer's storage, or delete one."""
+    """
+    List the files in the printer's storage, or delete one.
+    """
     with target.storage() as storage:
         if args.delete:
             storage.delete(args.delete)
@@ -154,7 +168,9 @@ def _check(args: argparse.Namespace, session: PrinterSession, limits: Limits) ->
 
 
 def check(args: argparse.Namespace, target: Target) -> Result:
-    """Say whether the printer could start a sliced file now, without touching it."""
+    """
+    Say whether the printer could start a sliced file now, without touching it.
+    """
     with target.session() as session:
         result = _check(args, session, target.limits)
     if not result.code:
@@ -163,7 +179,9 @@ def check(args: argparse.Namespace, target: Target) -> Result:
 
 
 def start(args: argparse.Namespace, target: Target) -> Result:
-    """Check a sliced file, upload it and start printing it."""
+    """
+    Check a sliced file, upload it and start printing it.
+    """
     name = check_name(args.name or args.file.name)
     if not name.endswith(SLICED_SUFFIX):
         raise PrinterError(f"{name} is not a sliced file: its name must end in {SLICED_SUFFIX}")
@@ -199,7 +217,9 @@ def start(args: argparse.Namespace, target: Target) -> Result:
 
 
 def watch(args: argparse.Namespace, target: Target) -> Result:
-    """Follow the current job until the printer is idle again or time runs out."""
+    """
+    Follow the current job until the printer is idle again or time runs out.
+    """
     lines: list[str] = []
     deadline = time.monotonic() + args.minutes * 60
     with target.session() as session:
@@ -243,7 +263,9 @@ def _job_control(name: str) -> Callable[[argparse.Namespace, Target], Result]:
 
 
 def snapshot(args: argparse.Namespace, target: Target) -> Result:
-    """Save one frame from the printer's camera as an image."""
+    """
+    Save one frame from the printer's camera as an image.
+    """
     with target.session() as session:
         stream = stream_of(session.wait_for_state().status)
     output = args.output or Path(time.strftime("snapshot-%Y%m%d-%H%M%S.jpg"))
@@ -264,7 +286,9 @@ def _interrupt(_signal: int, _frame: object) -> None:
 
 
 def watcher_command(args: argparse.Namespace, target: Target) -> Result:
-    """Follow the printer until interrupted: log its events and notify the user."""
+    """
+    Follow the printer until interrupted: log its events and notify the user.
+    """
     settings = target.watcher
     try:
         topic = read_topic(settings.ntfy_topic_file.expanduser())
@@ -303,14 +327,18 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
 
 
 def events_command(args: argparse.Namespace, config: Config) -> Result:
-    """Print the last events of the watcher's log on this machine."""
+    """
+    Print the last events of the watcher's log on this machine.
+    """
     log = EventLog(config.watcher.data_dir.expanduser())
     events = log.read(args.limit)
     return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events))
 
 
 def slice_command(args: argparse.Namespace, config: Config) -> Result:
-    """Slice a model with Bambu Studio and check the sliced file."""
+    """
+    Slice a model with Bambu Studio and check the sliced file.
+    """
     if args.model.suffix.lower() in (".step", ".stp"):
         raise PrinterError("Bambu Studio's command line reads no STEP files: export an STL")
     chosen = {
@@ -343,7 +371,9 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
 
 
 def presets_command(args: argparse.Namespace, config: Config) -> Result:
-    """List the presets Bambu Studio ships, optionally only those for one printer preset."""
+    """
+    List the presets Bambu Studio ships, optionally only those for one printer preset.
+    """
     profiles = config.slicer.profiles
     names = preset_names(profiles, args.kind)
     if args.machine and args.kind != "machine":
@@ -361,7 +391,9 @@ def _as_list(value: object) -> list[object]:
 
 
 def serve_mcp(args: argparse.Namespace, _config: Config) -> Result:
-    """Serve the commands as MCP tools on stdin and stdout until the client disconnects."""
+    """
+    Serve the commands as MCP tools on stdin and stdout until the client disconnects.
+    """
     try:
         # Imported here: the module needs the optional mcp package, and it imports this one.
         from culm import mcp_server  # noqa: PLC0415
@@ -375,7 +407,9 @@ def serve_mcp(args: argparse.Namespace, _config: Config) -> Result:
 
 
 class _RaisingParser(argparse.ArgumentParser):
-    """A parser that reports a bad argument as a PrinterError and does not exit."""
+    """
+    A parser that reports a bad argument as a PrinterError and does not exit.
+    """
 
     def error(self, message: str) -> NoReturn:
         raise PrinterError(f"{self.prog}: {message}")
@@ -492,7 +526,9 @@ def run(argv: Sequence[str]) -> Result:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run one command. Returns its exit status."""
+    """
+    Run one command. Returns its exit status.
+    """
     args = _parser().parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,

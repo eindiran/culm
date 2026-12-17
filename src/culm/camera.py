@@ -27,7 +27,9 @@ _HIDDEN = "<access code>"
 
 @dataclass(frozen=True)
 class Stream:
-    """Where a printer serves its camera: a TLS port and the path of the RTSP stream."""
+    """
+    Where a printer serves its camera: a TLS port and the path of the RTSP stream.
+    """
 
     port: int
     path: str
@@ -76,7 +78,9 @@ def _verify_off(executable: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Camera:
-    """The camera of the printer at `host`. `timeout_s` bounds one snapshot."""
+    """
+    The camera of the printer at `host`. `timeout_s` bounds one snapshot.
+    """
 
     host: str
     access_code: str

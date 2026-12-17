@@ -21,7 +21,9 @@ TIMEOUT_S = 8.0
 def handshake(
     host: str, context: ssl.SSLContext, server_hostname: str | None = None
 ) -> dict[str, object]:
-    """Complete a handshake and return the peer certificate as `getpeercert()` gives it."""
+    """
+    Complete a handshake and return the peer certificate as `getpeercert()` gives it.
+    """
     with (
         socket.create_connection((host, MQTT_PORT), timeout=TIMEOUT_S) as raw,
         context.wrap_socket(raw, server_hostname=server_hostname) as tls,
@@ -30,7 +32,9 @@ def handshake(
 
 
 def outcome(host: str, context: ssl.SSLContext, server_hostname: str | None = None) -> str:
-    """One word for a handshake that verified, or the reason it was rejected."""
+    """
+    One word for a handshake that verified, or the reason it was rejected.
+    """
     try:
         handshake(host, context, server_hostname)
     except ssl.SSLCertVerificationError as e:
@@ -39,7 +43,9 @@ def outcome(host: str, context: ssl.SSLContext, server_hostname: str | None = No
 
 
 def main() -> int:
-    """Run the checks against the printer named on the command line."""
+    """
+    Run the checks against the printer named on the command line.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="IP address or hostname of the printer")
     parser.add_argument("--ca-file", type=Path, default=DEFAULT_CA_FILE)

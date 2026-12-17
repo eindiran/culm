@@ -1,4 +1,6 @@
-"""Shared fixtures: a sliced file as Bambu Studio writes it, and an idle H2S's reports."""
+"""
+Shared fixtures: a sliced file as Bambu Studio writes it, and an idle H2S's reports.
+"""
 
 import hashlib
 import zipfile
@@ -59,7 +61,9 @@ def sliced_file(tmp_path: Path) -> Callable[..., Path]:
 
 @pytest.fixture
 def idle_h2s() -> PrinterState:
-    """The parts of an idle H2S's reports that the checks read, with a USB drive and PLA."""
+    """
+    The parts of an idle H2S's reports that the checks read, with a USB drive and PLA.
+    """
     return PrinterState(
         modules=[{"name": "ota", "sw_ver": "01.02.00.00", "product_name": "Bambu Lab H2S"}],
         status={

@@ -48,7 +48,9 @@ _DEFAULT_PRIORITY = 3
 
 
 class Kind(enum.StrEnum):
-    """What happened. `NOTIFIES` and `WANTS_SNAPSHOT` say what the watcher does about it."""
+    """
+    What happened. `NOTIFIES` and `WANTS_SNAPSHOT` say what the watcher does about it.
+    """
 
     JOB_STARTED = "job_started"
     JOB_PAUSED = "job_paused"
@@ -89,32 +91,48 @@ _URGENT = frozenset({Kind.JOB_PAUSED, Kind.JOB_FAILED, Kind.ATTENTION, Kind.PRIN
 
 @dataclass(frozen=True)
 class Event:
-    """One thing the watcher saw, as a line of the event log."""
+    """
+    One thing the watcher saw, as a line of the event log.
+    """
 
     kind: Kind
     time: str
-    """UTC, ISO 8601."""
+    """
+    UTC, ISO 8601.
+    """
     state: str | None
-    """The printer's `gcode_state` when it happened."""
+    """
+    The printer's `gcode_state` when it happened.
+    """
     job: str | None
     print_error: int = 0
     health: tuple[str, ...] = ()
-    """Codes of the printer's health messages, 16 hex digits each."""
+    """
+    Codes of the printer's health messages, 16 hex digits each.
+    """
     layer: object = None
-    """The layer the job is on; None for a job that has not begun to print."""
+    """
+    The layer the job is on; None for a job that has not begun to print.
+    """
     layers: object = None
     percent: object = None
     snapshot: str | None = None
-    """File name of the camera frame under the log's `snapshots` directory, if one was saved."""
+    """
+    File name of the camera frame under the log's `snapshots` directory, if one was saved.
+    """
 
     @property
     def title(self) -> str:
-        """The notification's title: what happened, and to which job."""
+        """
+        The notification's title: what happened, and to which job.
+        """
         return f"{_TITLES[self.kind]}: {self.job}" if self.job else _TITLES[self.kind]
 
     @property
     def message(self) -> str:
-        """The notification's text, on one line."""
+        """
+        The notification's text, on one line.
+        """
         parts = []
         if self.layers and self.layer is not None:
             parts.append(f"Layer {self.layer} of {self.layers}, {self.percent}%.")
@@ -137,7 +155,9 @@ def _health_codes(messages: object) -> frozenset[str]:
 
 
 def _transition(old: str, new: str) -> Kind | None:
-    """The event for a change of `gcode_state`, if it is one the watcher records."""
+    """
+    The event for a change of `gcode_state`, if it is one the watcher records.
+    """
     was_idle, is_idle = old in IDLE_STATES, new in IDLE_STATES
     kind = None
     if new == old:
@@ -172,7 +192,9 @@ class Tracker:
     _layer_is_this_jobs: bool = field(default=True, repr=False)
 
     def observe(self, status: Mapping[str, object], now: datetime) -> list[Event]:
-        """The events that the printer's latest status report amounts to."""
+        """
+        The events that the printer's latest status report amounts to.
+        """
         state = status.get("gcode_state")
         if not isinstance(state, str):
             return []
@@ -198,7 +220,9 @@ class Tracker:
         return [self._event(kind, now) for kind in kinds]
 
     def silent(self, now: datetime) -> list[Event]:
-        """The event for a printer that stopped answering: one, and only during a job."""
+        """
+        The event for a printer that stopped answering: one, and only during a job.
+        """
         if self.lost or self.state is None or self.state in IDLE_STATES:
             return []
         self.lost = True
@@ -221,39 +245,53 @@ class Tracker:
 
 @dataclass(frozen=True)
 class EventLog:
-    """Events as JSON lines in `directory/events.jsonl`, and camera frames beside them."""
+    """
+    Events as JSON lines in `directory/events.jsonl`, and camera frames beside them.
+    """
 
     directory: Path
     keep_snapshots: int = 200
 
     @property
     def file(self) -> Path:
-        """The JSON lines file."""
+        """
+        The JSON lines file.
+        """
         return self.directory / "events.jsonl"
 
     @property
     def snapshots(self) -> Path:
-        """The directory of camera frames."""
+        """
+        The directory of camera frames.
+        """
         return self.directory / "snapshots"
 
     @property
     def heartbeat(self) -> Path:
-        """A file whose modification time says when the watcher's loop last turned."""
+        """
+        A file whose modification time says when the watcher's loop last turned.
+        """
         return self.directory / "heartbeat"
 
     def beat(self) -> None:
-        """Mark the watcher as running now."""
+        """
+        Mark the watcher as running now.
+        """
         self.directory.mkdir(parents=True, exist_ok=True)
         self.heartbeat.touch()
 
     def append(self, event: Event) -> None:
-        """Add one event to the end of the log."""
+        """
+        Add one event to the end of the log.
+        """
         self.directory.mkdir(parents=True, exist_ok=True)
         with self.file.open("a", encoding="utf-8") as log:
             log.write(json.dumps(asdict(event)) + "\n")
 
     def read(self, limit: int | None = None) -> list[dict[str, object]]:
-        """The last `limit` events, oldest first; all of them when `limit` is None."""
+        """
+        The last `limit` events, oldest first; all of them when `limit` is None.
+        """
         try:
             lines = self.file.read_text(encoding="utf-8").splitlines()
         except FileNotFoundError:
@@ -262,13 +300,17 @@ class EventLog:
         return [json.loads(line) for line in chosen if line.strip()]
 
     def snapshot_path(self, event: Event) -> Path:
-        """Where the camera frame of `event` goes. Creates the directory."""
+        """
+        Where the camera frame of `event` goes. Creates the directory.
+        """
         self.snapshots.mkdir(parents=True, exist_ok=True)
         stamp = event.time.replace("-", "").replace(":", "").removesuffix("+0000")
         return self.snapshots / f"{stamp}-{event.kind}.jpg"
 
     def prune(self) -> None:
-        """Delete the oldest camera frames beyond `keep_snapshots`."""
+        """
+        Delete the oldest camera frames beyond `keep_snapshots`.
+        """
         frames = sorted(self.snapshots.glob("*.jpg"))
         for frame in frames[: max(len(frames) - self.keep_snapshots, 0)]:
             frame.unlink()
@@ -276,43 +318,67 @@ class EventLog:
 
 @dataclass(frozen=True)
 class Settings:
-    """How the watcher behaves. The config's `[watcher]` table sets these."""
+    """
+    How the watcher behaves. The config's `[watcher]` table sets these.
+    """
 
     data_dir: Path = Path("~/.local/state/culm/watcher")
-    """Directory of the event log and the camera frames."""
+    """
+    Directory of the event log and the camera frames.
+    """
     photo: bool = True
-    """Whether a notification carries the camera frame of its event."""
+    """
+    Whether a notification carries the camera frame of its event.
+    """
     ntfy_topic_file: Path = Path("~/.config/culm/ntfy_topic")
-    """File with the ntfy topic to notify. Without the file the watcher only logs."""
+    """
+    File with the ntfy topic to notify. Without the file the watcher only logs.
+    """
     ntfy_server: str = "https://ntfy.sh"
     idle_poll_s: float = 300.0
-    """How long an idle printer may be quiet before the watcher asks for a report."""
+    """
+    How long an idle printer may be quiet before the watcher asks for a report.
+    """
     busy_poll_s: float = 60.0
-    """The same during a job."""
+    """
+    The same during a job.
+    """
     lost_after_s: float = 300.0
-    """How long the printer may go unanswered during a job before the watcher says so."""
+    """
+    How long the printer may go unanswered during a job before the watcher says so.
+    """
 
 
 class Target(Protocol):
-    """The printer's connections that the watcher uses."""
+    """
+    The printer's connections that the watcher uses.
+    """
 
     def session(self) -> PrinterSession:
-        """Open an MQTT session with the printer."""
+        """
+        Open an MQTT session with the printer.
+        """
         ...
 
     def camera(self) -> Camera:
-        """The printer's camera."""
+        """
+        The printer's camera.
+        """
         ...
 
 
 def _watched(status: Mapping[str, object]) -> tuple[object, ...]:
-    """The part of a status report whose change can be an event."""
+    """
+    The part of a status report whose change can be an event.
+    """
     return status.get("gcode_state"), status.get("print_error"), _health_codes(status.get("hms"))
 
 
 @dataclass
 class Watcher:
-    """Follows one printer: logs its events, saves camera frames and notifies."""
+    """
+    Follows one printer: logs its events, saves camera frames and notifies.
+    """
 
     target: Target
     log: EventLog
@@ -325,7 +391,9 @@ class Watcher:
     _beat_at: float | None = None
 
     def run(self, stop: Callable[[], bool] = lambda: False) -> None:
-        """Follow the printer until `stop()` holds, reconnecting when it stops answering."""
+        """
+        Follow the printer until `stop()` holds, reconnecting when it stops answering.
+        """
         while not stop():
             try:
                 self._follow(stop)
@@ -345,14 +413,18 @@ class Watcher:
                 self.sleep(_TICK_S)
 
     def _beat(self) -> None:
-        """Touch the heartbeat file when the last touch is `_BEAT_S` old."""
+        """
+        Touch the heartbeat file when the last touch is `_BEAT_S` old.
+        """
         now = self.clock()
         if self._beat_at is None or now - self._beat_at >= _BEAT_S:
             self.log.beat()
             self._beat_at = now
 
     def _follow(self, stop: Callable[[], bool]) -> None:
-        """Follow the printer over one session. Returns when it stops answering."""
+        """
+        Follow the printer over one session. Returns when it stops answering.
+        """
         with self.target.session() as session:
             status = session.wait_for_state().status
             while not stop():

@@ -1,4 +1,6 @@
-"""Stand-ins for the printer's connections that record what a command did with them."""
+"""
+Stand-ins for the printer's connections that record what a command did with them.
+"""
 
 from dataclasses import dataclass, field
 from pathlib import Path

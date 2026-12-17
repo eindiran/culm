@@ -71,7 +71,9 @@ WaitS = Annotated[
 
 
 def _tool[F: Callable[..., Any]](annotations: ToolAnnotations, **options: Any) -> Callable[[F], F]:
-    """Mark a method of `_Tools` as a tool; `options` are further `add_tool` arguments."""
+    """
+    Mark a method of `_Tools` as a tool; `options` are further `add_tool` arguments.
+    """
 
     def mark(fn: F) -> F:
         fn._tool_options = {"annotations": annotations, **options}  # ty: ignore[missing-attribute]
@@ -81,7 +83,9 @@ def _tool[F: Callable[..., Any]](annotations: ToolAnnotations, **options: Any) -
 
 
 def _spool(status: dict[str, Any]) -> dict[str, Any] | None:
-    """The filament type and color the printer has on record for its external spool."""
+    """
+    The filament type and color the printer has on record for its external spool.
+    """
     spool = external_spool(status)
     if spool is None:
         return None
@@ -95,14 +99,20 @@ def _absolute(path: str) -> str:
 
 
 class _Tools:
-    """The tool functions; `build` registers every method marked with `_tool`."""
+    """
+    The tool functions; `build` registers every method marked with `_tool`.
+    """
 
     def __init__(self, common: Sequence[str]) -> None:
-        """`common`: CLI options given to every command, such as `--config=PATH`."""
+        """
+        `common`: CLI options given to every command, such as `--config=PATH`.
+        """
         self.common = tuple(common)
 
     def run(self, command: str, *argv: str) -> dict[str, Any]:
-        """The JSON document of one CLI command, with `ok`."""
+        """
+        The JSON document of one CLI command, with `ok`.
+        """
         try:
             result = cli.run([command, "--json", *self.common, *argv])
         except PrinterError as e:
@@ -146,7 +156,9 @@ class _Tools:
             str | None, Field(description="Only presets for this printer preset.")
         ] = None,
     ) -> dict[str, Any]:
-        """The presets Bambu Studio ships: printer presets, or process or filament presets."""
+        """
+        The presets Bambu Studio ships: printer presets, or process or filament presets.
+        """
         return self.run("presets", *([f"--machine={machine}"] if machine else []), "--", kind)
 
     @_tool(_WRITE)
@@ -227,17 +239,23 @@ class _Tools:
 
     @_tool(_WRITE)
     def pause_job(self) -> dict[str, Any]:
-        """Pause the printer's current job."""
+        """
+        Pause the printer's current job.
+        """
         return self.run("pause")
 
     @_tool(_WRITE)
     def resume_job(self) -> dict[str, Any]:
-        """Resume the printer's paused job."""
+        """
+        Resume the printer's paused job.
+        """
         return self.run("resume")
 
     @_tool(_DESTRUCTIVE)
     def stop_job(self) -> dict[str, Any]:
-        """Stop the printer's current job for good. The printer then reports FAILED."""
+        """
+        Stop the printer's current job for good. The printer then reports FAILED.
+        """
         return self.run("stop")
 
     @_tool(_WRITE, structured_output=False)
@@ -251,7 +269,9 @@ class _Tools:
             ),
         ] = None,
     ) -> list[Any]:
-        """One frame from the printer's camera, which looks down on the build plate."""
+        """
+        One frame from the printer's camera, which looks down on the build plate.
+        """
         if output is not None:
             saved = self.run("snapshot", "--", _absolute(output))
             return [f"saved {saved['image']} ({saved['bytes']} bytes)", Image(path=saved["image"])]
@@ -262,19 +282,25 @@ class _Tools:
 
     @_tool(_READ)
     def list_files(self) -> dict[str, Any]:
-        """The files on the printer's USB drive, with their sizes in bytes."""
+        """
+        The files on the printer's USB drive, with their sizes in bytes.
+        """
         return self.run("files")
 
     @_tool(_DESTRUCTIVE)
     def delete_file(
         self, name: Annotated[str, Field(description="A file name from list_files.")]
     ) -> dict[str, Any]:
-        """Delete one file from the printer's USB drive."""
+        """
+        Delete one file from the printer's USB drive.
+        """
         return self.run("files", f"--delete={name}")
 
 
 def build(common: Sequence[str] = ()) -> MCPServer:
-    """The MCP server; `serve` runs it on stdio, tests connect to it in process."""
+    """
+    The MCP server; `serve` runs it on stdio, tests connect to it in process.
+    """
     server = MCPServer("culm", version=version("culm"), instructions=_INSTRUCTIONS)
     tools = _Tools(common)
     for name, fn in vars(_Tools).items():
@@ -284,5 +310,7 @@ def build(common: Sequence[str] = ()) -> MCPServer:
 
 
 def serve(common: Sequence[str]) -> None:
-    """Run the server on stdin and stdout until the client disconnects."""
+    """
+    Run the server on stdin and stdout until the client disconnects.
+    """
     build(common).run("stdio")

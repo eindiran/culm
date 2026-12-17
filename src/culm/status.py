@@ -32,7 +32,9 @@ _FIRMWARE_MODULE = "ota"
 
 
 def firmware_module(modules: Sequence[Mapping[str, object]]) -> Mapping[str, object] | None:
-    """The module of a get_version list that describes the printer's firmware, if any."""
+    """
+    The module of a get_version list that describes the printer's firmware, if any.
+    """
     for module in modules:
         if module.get("name") == _FIRMWARE_MODULE:
             return module
@@ -40,7 +42,9 @@ def firmware_module(modules: Sequence[Mapping[str, object]]) -> Mapping[str, obj
 
 
 def firmware_version(modules: Sequence[Mapping[str, object]]) -> str | None:
-    """Printer firmware version from a get_version module list, or None when absent."""
+    """
+    Printer firmware version from a get_version module list, or None when absent.
+    """
     match firmware_module(modules):
         case {"sw_ver": str(version)}:
             return version
@@ -68,7 +72,9 @@ def _tray_line(unit_id: object, tray: object) -> str:
 
 
 def summarize(serial: str, state: PrinterState) -> list[str]:
-    """Lines of the summary. A value the printer did not report gets no line."""
+    """
+    Lines of the summary. A value the printer did not report gets no line.
+    """
     status = state.status
     lines = [
         f"serial: {serial}",
@@ -101,7 +107,9 @@ def summarize(serial: str, state: PrinterState) -> list[str]:
 
 
 def as_document(serial: str, state: PrinterState) -> dict[str, object]:
-    """Everything the printer reported, in the shape `--json` prints."""
+    """
+    Everything the printer reported, in the shape `--json` prints.
+    """
     return {"serial": serial, "modules": state.modules, "status": state.status}
 
 
@@ -142,7 +150,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the check. Returns 0 when the printer reported, 1 on any failure."""
+    """
+    Run the check. Returns 0 when the printer reported, 1 on any failure.
+    """
     args = _parse_args(argv)
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,

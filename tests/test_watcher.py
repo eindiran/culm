@@ -22,7 +22,9 @@ STOP_ERROR = 0x0300400C
 
 
 def report(state: str, **changes: object) -> dict[str, object]:
-    """A status report of a job named cube at layer 3 of 10."""
+    """
+    A status report of a job named cube at layer 3 of 10.
+    """
     return {
         "gcode_state": state,
         "subtask_name": "cube",
@@ -127,7 +129,9 @@ def test_the_log_returns_the_last_events_and_keeps_the_newest_frames(tmp_path: P
 
 @dataclass
 class ScriptedSession:
-    """A session whose printer sends the next scripted report each time the watcher waits."""
+    """
+    A session whose printer sends the next scripted report each time the watcher waits.
+    """
 
     reports: list[dict[str, object]]
     state: PrinterState = field(default_factory=PrinterState)
@@ -177,7 +181,9 @@ class FakeNotifier:
 
 
 class Clock:
-    """A clock that moves `step` seconds every time it is read."""
+    """
+    A clock that moves `step` seconds every time it is read.
+    """
 
     def __init__(self, step: float) -> None:
         self.now, self.step = 0.0, step
