@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
@@ -83,7 +83,7 @@ class Camera:
     """
 
     host: str
-    access_code: str
+    access_code: str = field(repr=False)
     timeout_s: float = DEFAULT_TIMEOUT_S
     ffmpeg: str = "ffmpeg"
 

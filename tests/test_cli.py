@@ -12,6 +12,7 @@ import pytest
 from culm import cli
 from culm.camera import Stream
 from culm.connection import PrinterError
+from culm.notify import Ntfy
 from culm.session import PrinterState
 from culm.watcher import Event, EventLog, Kind
 from fakes import FakeSession, FakeTarget
@@ -239,3 +240,11 @@ def test_a_test_notification_needs_a_topic(tmp_path: Path) -> None:
     )
     with pytest.raises(PrinterError, match="no ntfy topic"):
         cli.run(["watcher", "--test-notification", f"--config={config}"])
+
+
+def test_the_secrets_stay_out_of_what_a_log_line_would_print_of_the_objects() -> None:
+    target = cli.Target("printer.test", "12345678", Path("ca.cer"), 15.0, cli.Limits())
+    shown = repr((target, target.camera(), Ntfy("topic-Zm9vYmFy")))
+    assert "printer.test" in shown
+    assert "12345678" not in shown
+    assert "Zm9vYmFy" not in shown

@@ -13,7 +13,7 @@ import http.client
 import re
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -99,7 +99,7 @@ class Ntfy:
     Publishes to one topic of an ntfy server.
     """
 
-    topic: str
+    topic: str = field(repr=False)
     server: str = "https://ntfy.sh"
     timeout_s: float = 15.0
 

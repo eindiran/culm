@@ -86,7 +86,7 @@ class Target:
     """
 
     host: str
-    access_code: str
+    access_code: str = field(repr=False)
     ca_file: Path
     timeout_s: float
     limits: Limits
