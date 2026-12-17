@@ -3,14 +3,20 @@ Tests for turning status reports into events, for the event log, and for the wat
 loop with the printer replaced by a script of reports.
 """
 
+import argparse
+import os
+import signal
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Self
 
 import pytest
 
+from culm import cli
+from culm.camera import Stream
 from culm.connection import PrinterError
 from culm.notify import NotifyError
 from culm.session import PrinterState
@@ -356,3 +362,53 @@ def test_a_printer_that_stays_away_during_a_job_is_reported(tmp_path: Path) -> N
     [event] = watcher.log.read()
     assert (event["kind"], event["snapshot"]) == ("printer_lost", None)
     assert notifier.sent == [("Printer stopped answering: cube", "Layer 3 of 10, 30%.", 4, None)]
+
+
+@dataclass
+class SignalingCamera(FakeCamera):
+    """
+    A camera during whose snapshot the process is asked to stop, as `docker stop` asks.
+    """
+
+    def snapshot(self, stream: Stream, output: Path) -> int:
+        os.kill(os.getpid(), signal.SIGTERM)
+        return super().snapshot(stream, output)
+
+
+def test_a_watcher_asked_to_stop_finishes_the_event_it_is_handling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = ScriptedTarget(
+        [report("RUNNING"), report("FAILED")], fake_camera=SignalingCamera(frame=b"frame")
+    )
+    command_target = SimpleNamespace(
+        host="printer.test",
+        ca_file=tmp_path / "ca.cer",
+        watcher=Settings(data_dir=tmp_path, ntfy_topic_file=tmp_path / "no-topic"),
+        session=target.session,
+        camera=target.camera,
+    )
+    monkeypatch.setattr(cli, "build_tls_context", lambda _ca_file: None)
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        result = cli.watcher_command(
+            argparse.Namespace(test_notification=False, minutes=None),
+            command_target,  # ty: ignore[invalid-argument-type]
+        )
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    [event] = EventLog(tmp_path).read()
+    assert (event["kind"], event["snapshot"] is not None) == ("job_failed", True)
+    assert result.document["events"] == [event]
+
+
+def test_a_watcher_with_a_certificate_file_it_cannot_read_does_not_start(tmp_path: Path) -> None:
+    (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
+        f'ca_file = "{tmp_path / "absent.cer"}"\n[watcher]\ndata_dir = "{tmp_path}"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(PrinterError, match="cannot load CA certificates"):
+        cli.run(["watcher", "--minutes=0", f"--config={config}"])

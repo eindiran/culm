@@ -108,15 +108,16 @@ docker build --quiet --label "culm-watcher.revision=${REVISION}" \
 docker run --rm "${mounts[@]}" \
     -v "${HOME}/culm-watcher/next/config:/home/watcher/.config/culm:ro" \
     "culm-watcher:${REVISION}" watcher --minutes 0 > /dev/null
-# stop lets the watcher finish what it is writing, where rm -f would kill it.
-docker stop culm-watcher > /dev/null 2>&1 || true
+# stop lets the watcher finish the event it is handling, where rm -f would kill it. A
+# frame and a notification that is tried again can take over a minute.
+docker stop -t 90 culm-watcher > /dev/null 2>&1 || true
 docker rm culm-watcher > /dev/null 2>&1 || true
 rm -rf src config
 mv next/src src
 mv next/config config
 rmdir next
 docker tag "culm-watcher:${REVISION}" culm-watcher:current
-docker run -d --name culm-watcher --restart unless-stopped \
+docker run -d --name culm-watcher --restart unless-stopped --stop-timeout 90 \
     --log-opt max-size=10m --log-opt max-file=3 "${mounts[@]}" \
     -v "${HOME}/culm-watcher/config:/home/watcher/.config/culm:ro" \
     culm-watcher:current > /dev/null

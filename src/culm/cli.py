@@ -29,7 +29,12 @@ from typing import TYPE_CHECKING, NoReturn
 
 from culm.camera import Camera, stream_of
 from culm.config import DEFAULT_CONFIG_FILE, Config, load_config
-from culm.connection import DEFAULT_TIMEOUT_S, PrinterError, read_access_code
+from culm.connection import (
+    DEFAULT_TIMEOUT_S,
+    PrinterError,
+    build_tls_context,
+    read_access_code,
+)
 from culm.job import (
     Limits,
     PrintJob,
@@ -358,15 +363,14 @@ def _event_lines(events: Sequence[Mapping[str, object]], log: EventLog) -> list[
     ] or [f"no events in {log.file}"]
 
 
-def _interrupt(_signal: int, _frame: object) -> None:
-    raise KeyboardInterrupt
-
-
 def watcher_command(args: argparse.Namespace, target: Target) -> Result:
     """
     Follow the printer until interrupted: log its events and notify the user.
     """
     settings = target.watcher
+    # Read here so that a watcher with a certificate file it cannot use ends at once. In
+    # the loop that is one more printer that cannot be reached, tried again for good.
+    build_tls_context(target.ca_file)
     try:
         topic = read_topic(settings.ntfy_topic_file.expanduser())
         notifier = Ntfy(topic, settings.ntfy_server) if topic else None
@@ -391,13 +395,17 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
     )
     before = len(log.read())
     deadline = None if args.minutes is None else time.monotonic() + args.minutes * 60
+    asked_to_stop = threading.Event()
     if threading.current_thread() is threading.main_thread():
-        # `docker stop` sends SIGTERM.
-        signal.signal(signal.SIGTERM, _interrupt)
-    # An interrupt is how a run without --minutes ends.
+        # `docker stop` sends SIGTERM. The loop ends when it next looks, so the event it
+        # is handling is still logged and sent.
+        signal.signal(signal.SIGTERM, lambda _signal, _frame: asked_to_stop.set())
+    # Ctrl-C is how a run without --minutes ends at a terminal.
     with contextlib.suppress(KeyboardInterrupt):
         Watcher(target, log, notifier, settings).run(
-            lambda: deadline is not None and time.monotonic() >= deadline
+            lambda: (
+                asked_to_stop.is_set() or (deadline is not None and time.monotonic() >= deadline)
+            )
         )
     events = log.read()[before:]
     return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events, log))
