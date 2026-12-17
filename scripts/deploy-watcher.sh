@@ -68,9 +68,11 @@ photo = ${photo}
 CONFIG
 
 echo "deploy-watcher: copying revision ${revision} to ${target}"
-ssh "${target}" 'rm -rf ~/culm-watcher/src ~/culm-watcher/config \
-    && mkdir -p ~/culm-watcher/src ~/culm-watcher/config ~/culm-watcher/data \
-    && chmod 700 ~/culm-watcher/config'
+# The new source and settings go beside the ones in use and take their place once the
+# image is built, so a deploy that fails before then leaves the running watcher whole.
+ssh "${target}" 'rm -rf ~/culm-watcher/next \
+    && mkdir -p ~/culm-watcher/next/src ~/culm-watcher/next/config ~/culm-watcher/data \
+    && chmod 700 ~/culm-watcher/next/config'
 # The source goes as the files git knows and the new ones it does not ignore. git lists a
 # file deleted from the working tree until the deletion is staged, so those are skipped.
 (
@@ -83,8 +85,8 @@ ssh "${target}" 'rm -rf ~/culm-watcher/src ~/culm-watcher/config \
             fi
         done \
         | COPYFILE_DISABLE=1 tar --no-xattrs --null -T - -czf -
-) | ssh "${target}" 'tar -xzf - -C ~/culm-watcher/src'
-scp -q "${staging}"/* "${target}:culm-watcher/config/"
+) | ssh "${target}" 'tar -xzf - -C ~/culm-watcher/next/src'
+scp -q "${staging}"/* "${target}:culm-watcher/next/config/"
 
 echo "deploy-watcher: building the image and starting the container"
 # shellcheck disable=SC2029  # the revision is expanded on this side on purpose
@@ -92,8 +94,12 @@ ssh "${target}" "REVISION='${revision}' bash -s" <<'REMOTE'
 set -Eeuo pipefail
 cd ~/culm-watcher
 docker build --quiet --label "culm-watcher.revision=${REVISION}" \
-    -t "culm-watcher:${REVISION}" -t culm-watcher:current src
+    -t "culm-watcher:${REVISION}" -t culm-watcher:current next/src
 docker rm -f culm-watcher > /dev/null 2>&1 || true
+rm -rf src config
+mv next/src src
+mv next/config config
+rmdir next
 docker run -d --name culm-watcher --restart unless-stopped \
     --user "$(id -u):$(id -g)" \
     -v "${HOME}/culm-watcher/config:/home/watcher/.config/culm:ro" \
