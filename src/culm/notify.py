@@ -9,6 +9,7 @@ in a file like the access code: epistem/watcher-notifies-through-ntfy.md.
 from __future__ import annotations
 
 import base64
+import http.client
 import re
 import urllib.error
 import urllib.request
@@ -110,8 +111,10 @@ class Ntfy:
             f"{self.server.rstrip('/')}/{self.topic}", data=body, headers=headers, method=method
         )
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
-                response.read()
+            # The status says that the server took the notification. The body is not read:
+            # one that breaks off would make a delivered notification look undelivered.
+            with urllib.request.urlopen(request, timeout=self.timeout_s):
+                pass
         except urllib.error.HTTPError as e:
             # Not chained, like the cases below: the error holds the address, and so the topic.
             raise NotifyError(f"the ntfy server answered {e.code} {e.reason}") from None
@@ -119,3 +122,8 @@ class Ntfy:
             raise NotifyError(f"cannot reach the ntfy server: {e.reason}") from None
         except OSError as e:
             raise NotifyError(f"cannot reach the ntfy server: {e}") from None
+        except http.client.HTTPException as e:
+            # Its text can quote the address, so only its kind is given.
+            raise NotifyError(
+                f"the ntfy server's answer was not HTTP ({type(e).__name__})"
+            ) from None

@@ -17,12 +17,14 @@ TOPIC = "culm-Zm9vYmFy_1"
 
 class Recorder(http.server.HTTPServer):
     """
-    Keeps each request it gets and answers with `status`.
+    Keeps each request it gets and answers with `status`, or with no HTTP when that is None.
+
+    Its answers end before the length they announce.
     """
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _Handler)
-        self.status = 200
+        self.status: int | None = 200
         self.requests: list[tuple[str, str, dict[str, str], bytes]] = []
 
     @property
@@ -36,7 +38,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         assert isinstance(recorder, Recorder)
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         recorder.requests.append((self.command, self.path, dict(self.headers), body))
+        if recorder.status is None:
+            self.wfile.write(b"this is no HTTP answer\r\n\r\n")
+            return
         self.send_response(recorder.status)
+        # More than the body that follows, like an answer that breaks off.
+        self.send_header("Content-Length", "100")
         self.end_headers()
         self.wfile.write(b"{}")
 
@@ -91,6 +98,14 @@ def test_a_refusal_is_an_error_that_leaves_the_topic_out(server: Recorder) -> No
     server.status = 429
     with pytest.raises(NotifyError, match="answered 429") as caught:
         Ntfy(TOPIC, server.url).send("Print finished", "done")
+    assert TOPIC not in str(caught.value)
+    assert caught.value.__cause__ is None
+
+
+def test_an_answer_that_is_not_http_is_an_error_that_leaves_the_topic_out(server: Recorder) -> None:
+    server.status = None
+    with pytest.raises(NotifyError, match="was not HTTP") as caught:
+        Ntfy(TOPIC, server.url, timeout_s=2.0).send("Print finished", "done")
     assert TOPIC not in str(caught.value)
     assert caught.value.__cause__ is None
 
