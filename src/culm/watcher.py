@@ -18,7 +18,7 @@ import logging
 import os
 import time
 from dataclasses import asdict, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -45,6 +45,10 @@ _RETRY_S = 30.0
 _TICK_S = 2.0
 # Seconds between two touches of the heartbeat file.
 _BEAT_S = 30.0
+# How long after a job failed or paused its error or health message may follow and still
+# belong to that event. An H2S had the error of a stop within 30 s of it:
+# epistem/h2s-job-control-commands.md
+_FOLLOWS = timedelta(seconds=60)
 _HIGH_PRIORITY = 4
 _DEFAULT_PRIORITY = 3
 # How often a notification is sent before the watcher gives it up, and the seconds
@@ -185,6 +189,8 @@ class Tracker:
     # A job that is preparing still reports the layer the job before it ended on:
     # epistem/h2s-preparing-reports-last-jobs-layer.md
     _layer_is_this_jobs: bool = field(default=True, repr=False)
+    # When the last job_failed or job_paused was raised, until the state changes again.
+    _reported_at: datetime | None = field(default=None, repr=False)
 
     def observe(self, status: Mapping[str, object], now: datetime) -> list[Event]:
         """
@@ -203,9 +209,13 @@ class Tracker:
         if self.state is not None:
             if change := _transition(self.state, state):
                 kinds.append(change)
+                reported = change in (Kind.JOB_FAILED, Kind.JOB_PAUSED)
+                self._reported_at = now if reported else None
             trouble = (error and error != self.print_error) or health - self.health
-            # A job that failed or paused already reports the error that came with it.
-            if trouble and change not in (Kind.JOB_FAILED, Kind.JOB_PAUSED):
+            # A job that failed or paused is reported with its trouble, whether that
+            # comes in the same report as the state or in one soon after.
+            belongs = self._reported_at is not None and now - self._reported_at <= _FOLLOWS
+            if trouble and not belongs:
                 kinds.append(Kind.ATTENTION)
         if state == _PREPARING:
             self._layer_is_this_jobs = False

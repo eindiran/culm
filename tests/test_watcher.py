@@ -5,7 +5,7 @@ loop with the printer replaced by a script of reports.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Self
 
@@ -82,6 +82,20 @@ def test_a_stopped_job_is_one_event_that_carries_its_error() -> None:
     assert event.title == "Print stopped or failed: cube"
     assert event.message == "Layer 3 of 10, 30%. Print error 0300400C."
     assert event.time == "2026-01-02T03:04:05+00:00"
+
+
+@pytest.mark.parametrize("state", ["FAILED", "PAUSE"])
+def test_trouble_that_follows_a_failed_or_paused_job_belongs_to_it(state: str) -> None:
+    health = [{"attr": 0x03000100, "code": 0x00010001}]
+    tracker = Tracker()
+    tracker.observe(report("RUNNING"), NOW)
+    assert [event.kind for event in tracker.observe(report(state), NOW)] == [
+        Kind.JOB_FAILED if state == "FAILED" else Kind.JOB_PAUSED
+    ]
+    soon, later = NOW + timedelta(seconds=30), NOW + timedelta(minutes=10)
+    assert tracker.observe(report(state, print_error=STOP_ERROR), soon) == []
+    [event] = tracker.observe(report(state, print_error=STOP_ERROR, hms=health), later)
+    assert event.kind is Kind.ATTENTION
 
 
 def test_trouble_without_a_change_of_state_needs_attention_once() -> None:
