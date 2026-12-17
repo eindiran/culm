@@ -41,7 +41,8 @@ _PREPARING = "PREPARE"
 _PRINTING = frozenset({"RUNNING", _PAUSED})
 # Seconds between attempts to reach a printer that stopped answering.
 _RETRY_S = 30.0
-# Longest the loop goes without looking at `stop`, in seconds.
+# Longest the loop waits for the printer before it looks at `stop`, in seconds. An event
+# with its camera frame and its notification is handled whole before the next look.
 _TICK_S = 2.0
 # Seconds between two touches of the heartbeat file.
 _BEAT_S = 30.0
@@ -466,9 +467,11 @@ class Watcher:
         """
         with self.target.session() as session:
             status = session.wait_for_state().status
-            if self._lost_for is not None:
-                logger.info("the printer answers again")
-            self._lost_for = None
+            # A printer that sends its firmware list and no status is not back yet.
+            if "gcode_state" in status:
+                if self._lost_for is not None:
+                    logger.info("the printer answers again")
+                self._lost_for = None
             while not stop():
                 self._silent_since = None
                 self._handle(self.tracker.observe(status, datetime.now(UTC)), status)
