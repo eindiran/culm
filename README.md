@@ -53,7 +53,7 @@ pre-commit install
 | `culm events` | Prints the last events of the watcher's log on this machine |
 
 - Every command takes `--json` and then prints one JSON document. The exit status is 0
-  on success and 1 when the printer or a check says no.
+  on success, 1 when the printer or a check says no, 2 for a command line it cannot read.
 - `print` starts nothing without `--user-approved`. An agent passes it only after the
   user approved that print in the session
   ([record](epistem/print-approval-each-print.md)).

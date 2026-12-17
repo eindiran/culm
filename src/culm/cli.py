@@ -3,8 +3,9 @@ The `culm` command: status, storage, camera, print jobs and the watcher for a Ba
 printer on the LAN.
 
 Each command prints lines for a person, or one JSON document with `--json`. The exit
-status is 0 on success and 1 when the printer or a check says no. `print` starts a job
-only with `--user-approved`: epistem/print-approval-each-print.md.
+status is 0 on success, 1 when the printer or a check says no, and 2 for a command line
+that cannot be read. `print` starts a job only with `--user-approved`:
+epistem/print-approval-each-print.md.
 """
 
 from __future__ import annotations
@@ -14,12 +15,14 @@ import contextlib
 import dataclasses
 import json
 import logging
+import math
 import os
 import signal
 import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -55,6 +58,21 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 HOST_VARIABLE = "CULM_HOST"
+_DESCRIPTION = """\
+Drive a Bambu Lab printer on the LAN: slice a model, check the sliced file against the
+printer, start and follow the print, and look at the bed through the camera.
+"""
+_EPILOG = """\
+A print, from a model to the finished part:
+  culm slice part.stl
+  culm check part.gcode.3mf
+  culm snapshot bed.jpg
+  culm print part.gcode.3mf --user-approved
+  culm watch --minutes 90
+
+Every command takes --json and then prints one JSON document. The exit status is 0 on
+success, 1 when the printer or a check says no, and 2 for a command line it cannot read.
+"""
 # Status fields whose changes `watch` prints.
 _WATCHED = ("gcode_state", "stg_cur", "layer_num", "print_error")
 
@@ -411,91 +429,198 @@ def serve_mcp(args: argparse.Namespace, _config: Config) -> Result:
     return Result(0, {})
 
 
+class UsageError(PrinterError):
+    """
+    A command line that cannot be read.
+    """
+
+    def __init__(self, message: str, usage: str) -> None:
+        """
+        `usage`: the usage lines of the command that the command line names.
+        """
+        super().__init__(message)
+        self.usage = usage
+
+
 class _RaisingParser(argparse.ArgumentParser):
     """
-    A parser that reports a bad argument as a PrinterError and does not exit.
+    A parser that reports a bad argument as a UsageError and does not exit.
     """
 
     def error(self, message: str) -> NoReturn:
-        raise PrinterError(f"{self.prog}: {message}")
+        raise UsageError(f"{self.prog}: {message}", self.format_usage())
+
+
+def _number[N: (int, float)](kind: type[N], minimum: float, unit: str = "") -> Callable[[str], N]:
+    """
+    An argparse type: a finite number, of `unit` if one is given, that is `minimum` or more.
+    """
+    of_unit = f" of {unit}" if unit else ""
+
+    def parse(text: str) -> N:
+        try:
+            value = kind(text)
+        except ValueError:
+            value = None
+        if value is None or not math.isfinite(value):
+            raise argparse.ArgumentTypeError(f"{text!r} is not a number{of_unit}")
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f"{text} is below {minimum:g}")
+        return value
+
+    return parse
+
+
+def _common(*, printer: bool) -> argparse.ArgumentParser:
+    """
+    The options every command takes. Those for reaching the printer are left out of the
+    help of a command that does not talk to it.
+    """
+    hidden = None if printer else argparse.SUPPRESS
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--json", action="store_true", help="print one JSON document in place of the text"
+    )
+    common.add_argument(
+        "--config",
+        type=Path,
+        default=DEFAULT_CONFIG_FILE,
+        metavar="FILE",
+        help="settings file (default: %(default)s)",
+    )
+    common.add_argument(
+        "--host",
+        help=hidden or f"printer address (default: ${HOST_VARIABLE}, then host in the config)",
+    )
+    common.add_argument(
+        "--timeout",
+        type=_number(float, 0.1, "seconds"),
+        default=DEFAULT_TIMEOUT_S,
+        metavar="SECONDS",
+        help=hidden or "how long to wait for each answer of the printer (default: %(default)g)",
+    )
+    common.add_argument("-v", "--verbose", action="store_true", help="log debug messages")
+    return common
 
 
 def _parser(
     parser_class: type[argparse.ArgumentParser] = argparse.ArgumentParser,
 ) -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--json", action="store_true", help="print one JSON document")
-    common.add_argument("--host", help=f"printer address (default: ${HOST_VARIABLE}, then config)")
-    common.add_argument("--config", type=Path, default=DEFAULT_CONFIG_FILE, help="settings file")
-    common.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, metavar="SECONDS")
-    common.add_argument("-v", "--verbose", action="store_true", help="log debug messages")
-
     # The parsers of the commands are of the same class as this one.
-    parser = parser_class(prog="culm", description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = parser_class(
+        prog="culm",
+        description=_DESCRIPTION,
+        epilog=_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--version", action="version", version=f"culm {version('culm')}")
+    commands = parser.add_subparsers(
+        dest="command", required=True, title="commands", metavar="COMMAND"
+    )
 
     def add(
         name: str, run: Callable[..., Result], summary: str, *, local: bool = False
     ) -> argparse.ArgumentParser:
-        sub = commands.add_parser(name, parents=[common], help=summary, description=summary)
+        # `mcp` runs without a printer and hands these options to the commands it serves.
+        parents = [_common(printer=not local or name == "mcp")]
+        sub = commands.add_parser(name, parents=parents, help=summary, description=summary)
         sub.set_defaults(run=run, local=local)
         return sub
 
-    add("status", status, "Report the printer's firmware, state and readiness.")
-    files_parser = add("files", files, "List the files on the printer's USB drive.")
-    files_parser.add_argument("--delete", metavar="NAME", help="delete this file instead")
+    slice_parser = add("slice", slice_command, "Slice a model with Bambu Studio.", local=True)
+    slice_parser.add_argument("model", type=Path, help="an STL or 3MF model")
+    slice_parser.add_argument(
+        "--output", type=Path, metavar="FILE", help=f"default: MODEL{SLICED_SUFFIX} beside it"
+    )
+    slice_parser.add_argument(
+        "--machine", metavar="PRESET", help="printer preset (default: slicer.machine in the config)"
+    )
+    slice_parser.add_argument(
+        "--process", metavar="PRESET", help="process preset (default: the printer preset's)"
+    )
+    slice_parser.add_argument(
+        "--filament", metavar="PRESET", help="filament preset (default: the printer preset's)"
+    )
+    slice_parser.add_argument(
+        "--bed-type", metavar="PLATE", help="build plate (default: the printer model's)"
+    )
+    slice_parser.add_argument(
+        "--slice-timeout",
+        type=_number(float, 1, "seconds"),
+        default=SLICE_TIMEOUT_S,
+        metavar="SECONDS",
+        help="how long Bambu Studio may take (default: %(default)g)",
+    )
+    presets_parser = add(
+        "presets", presets_command, "List the presets Bambu Studio ships.", local=True
+    )
+    presets_parser.add_argument("kind", choices=KINDS, help="which presets to list")
+    presets_parser.add_argument(
+        "--machine", metavar="PRESET", help="only presets for this printer preset"
+    )
+
+    add("status", status, "Report the printer's state, job and readiness.")
     check_parser = add("check", check, "Say whether the printer could start a sliced file now.")
     print_parser = add("print", start, "Check a sliced file, upload it and start printing it.")
     for job_parser in (check_parser, print_parser):
         job_parser.add_argument("file", type=Path, help=f"a sliced {SLICED_SUFFIX} file")
-        job_parser.add_argument("--plate", type=int, default=1)
-    print_parser.add_argument("--name", help="file name on the printer (default: the local name)")
+        job_parser.add_argument(
+            "--plate",
+            type=_number(int, 1),
+            default=1,
+            metavar="N",
+            help="plate of the file (default: %(default)s)",
+        )
+    print_parser.add_argument(
+        "--name", help=f"file name on the printer, ending in {SLICED_SUFFIX} (default: FILE's)"
+    )
     print_parser.add_argument(
         "--user-approved",
         action="store_true",
         help="the user approved this print in the session; without it nothing is started",
     )
     watch_parser = add("watch", watch, "Follow the current job until the printer is idle.")
-    watch_parser.add_argument("--minutes", type=float, default=30.0, help="how long to follow")
+    watch_parser.add_argument(
+        "--minutes",
+        type=_number(float, 0, "minutes"),
+        default=30.0,
+        help="how long to follow at most (default: %(default)g)",
+    )
     for name in ("pause", "resume", "stop"):
         add(name, _job_control(name), f"Send {name} for the current job.")
-
     snapshot_parser = add("snapshot", snapshot, "Save one frame from the printer's camera.")
     snapshot_parser.add_argument(
         "output",
         type=Path,
         nargs="?",
+        metavar="IMAGE",
         help="a .jpg or .png file, replaced if it exists (default: snapshot-DATE-TIME.jpg here)",
     )
-
-    slice_parser = add("slice", slice_command, "Slice a model with Bambu Studio.", local=True)
-    slice_parser.add_argument("model", type=Path, help="an STL or 3MF model")
-    slice_parser.add_argument("--output", type=Path, help=f"default: MODEL{SLICED_SUFFIX}")
-    slice_parser.add_argument("--machine", help="printer preset (default: config)")
-    slice_parser.add_argument("--process", help="default: the printer preset's")
-    slice_parser.add_argument("--filament", help="default: the printer preset's")
-    slice_parser.add_argument("--bed-type", help="build plate (default: the printer model's)")
-    slice_parser.add_argument(
-        "--slice-timeout", type=float, default=SLICE_TIMEOUT_S, metavar="SECONDS"
-    )
-    presets_parser = add(
-        "presets", presets_command, "List the presets Bambu Studio ships.", local=True
-    )
-    presets_parser.add_argument("kind", choices=KINDS)
-    presets_parser.add_argument("--machine", help="only presets for this printer preset")
-    add("mcp", serve_mcp, "Serve the commands as MCP tools over stdio.", local=True)
+    files_parser = add("files", files, "List the files on the printer's USB drive.")
+    files_parser.add_argument("--delete", metavar="NAME", help="delete this file instead")
 
     watcher_parser = add(
         "watcher", watcher_command, "Follow the printer: log its events and notify the user."
     )
-    watcher_parser.add_argument("--minutes", type=float, help="stop after this long")
+    watcher_parser.add_argument(
+        "--minutes",
+        type=_number(float, 0, "minutes"),
+        help="stop after this long (default: run until interrupted)",
+    )
     watcher_parser.add_argument(
         "--test-notification", action="store_true", help="send one notification and exit"
     )
     events_parser = add(
         "events", events_command, "Print the last events of the watcher's log.", local=True
     )
-    events_parser.add_argument("--limit", type=int, default=20, help="how many events")
+    events_parser.add_argument(
+        "--limit",
+        type=_number(int, 0),
+        default=20,
+        metavar="N",
+        help="how many events, the newest last (default: %(default)s)",
+    )
+    add("mcp", serve_mcp, "Serve the commands as MCP tools over stdio.", local=True)
     return parser
 
 
@@ -525,7 +650,8 @@ def run(argv: Sequence[str]) -> Result:
     """
     Run one command line, given without the program name, and return what it reports.
 
-    Raises PrinterError when the command cannot run, a bad argument included.
+    Raises PrinterError when the command cannot run, and its subclass UsageError for a
+    command line that cannot be read.
     """
     return _dispatch(_parser(_RaisingParser).parse_args(argv))
 
@@ -534,19 +660,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     Run one command. Returns its exit status.
     """
-    args = _parser().parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.WARNING,
-        format="%(levelname)s: %(message)s",
-    )
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    as_json = "--json" in arguments
     try:
+        args = _parser(_RaisingParser).parse_args(arguments)
+        logging.basicConfig(
+            level=logging.DEBUG if args.verbose else logging.WARNING,
+            format="%(levelname)s: %(message)s",
+        )
         result = _dispatch(args)
     except PrinterError as e:
-        if args.json:
+        if as_json:
             print(json.dumps({"error": str(e)}))
+        elif isinstance(e, UsageError):
+            sys.stderr.write(e.usage)
         print(f"error: {e}", file=sys.stderr)
-        return 1
-    if args.json:
+        return 2 if isinstance(e, UsageError) else 1
+    except KeyboardInterrupt:
+        # The exit status a shell gives a command that Ctrl-C ended.
+        return 130
+    if as_json:
         print(json.dumps(result.document, indent=2, sort_keys=True))
     elif result.lines:
         print("\n".join(result.lines))

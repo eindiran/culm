@@ -3,6 +3,7 @@ Tests for the print gates and the snapshot command, with the printer replaced by
 """
 
 import argparse
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,6 +15,9 @@ from culm.connection import PrinterError
 from culm.session import PrinterState
 from culm.watcher import Event, EventLog, Kind
 from fakes import FakeSession, FakeTarget
+
+EXIT_USAGE = 2
+EXIT_INTERRUPTED = 130
 
 
 def _args(file: Path, *, approved: bool) -> argparse.Namespace:
@@ -114,6 +118,48 @@ def test_run_reports_a_bad_argument_without_exiting() -> None:
         cli.run(["presets", "nozzle"])
     with pytest.raises(PrinterError, match="unrecognized arguments: --fast"):
         cli.run(["status", "--fast"])
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["watch", "--minutes=-1"], ["check", "--plate=0", "x"], ["status", "--timeout=nan"], []],
+)
+def test_main_answers_a_bad_command_line_with_status_2(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(argv) == EXIT_USAGE
+    plain = capsys.readouterr()
+    assert (plain.out, plain.err.splitlines()[0][:6]) == ("", "usage:")
+    assert plain.err.splitlines()[-1].startswith("error: culm")
+
+    assert cli.main([*argv, "--json"]) == EXIT_USAGE
+    as_json = capsys.readouterr()
+    assert json.loads(as_json.out)["error"] in as_json.err
+    assert "usage:" not in as_json.err
+
+
+def test_main_ends_quietly_when_interrupted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupted(_args: argparse.Namespace) -> cli.Result:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_dispatch", interrupted)
+    assert cli.main(["status"]) == EXIT_INTERRUPTED
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_command_without_the_printer_takes_the_printers_options_unlisted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = cli.run(["events", "--host=printer.test", "--timeout=5", f"--config={tmp_path / 'c'}"])
+    assert result.lines == ["no events"]
+    with pytest.raises(SystemExit):
+        cli.main(["events", "--help"])
+    listed = capsys.readouterr().out
+    assert "--limit" in listed
+    assert "--host" not in listed
+    assert "--timeout" not in listed
 
 
 def test_events_prints_the_end_of_the_watchers_log(tmp_path: Path) -> None:
