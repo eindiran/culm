@@ -175,7 +175,7 @@ def files(args: argparse.Namespace, target: Target) -> Result:
     List the files in the printer's storage, or delete one.
     """
     with target.storage() as storage:
-        if args.delete:
+        if args.delete is not None:
             storage.delete(args.delete)
             return Result(0, {"deleted": args.delete}, [f"deleted {args.delete}"])
         found = storage.files()

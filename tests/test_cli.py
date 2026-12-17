@@ -156,6 +156,15 @@ def test_watch_prints_a_line_for_a_person_on_each_change(
     assert (result.code, result.lines) == (1, ["the job ended in FAILED"])
 
 
+def test_an_empty_name_to_delete_goes_to_the_storage_which_refuses_it(
+    idle_h2s: PrinterState,
+) -> None:
+    target = FakeTarget(FakeSession(idle_h2s, None))
+    cli.files(argparse.Namespace(delete=""), target)  # ty: ignore[invalid-argument-type]
+    # Storage.delete refuses a name that is not a plain file name: tests/test_storage.py.
+    assert target.fake_storage.deleted == [""]
+
+
 def test_snapshot_takes_the_stream_the_printer_reports(idle_h2s: PrinterState) -> None:
     idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://192.0.2.7:322/streaming/live/1"}
     target = FakeTarget(FakeSession(idle_h2s, None))
