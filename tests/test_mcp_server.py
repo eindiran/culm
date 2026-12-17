@@ -1,0 +1,177 @@
+"""
+The MCP server (`bambu mcp`) end to end: an in-process MCP client calls its tools, which
+run the real commands against fakes of the printer's connections.
+"""
+
+import asyncio
+import base64
+import json
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp import Client
+from mcp.types import ImageContent, TextContent
+
+from bambu_tools import cli
+from bambu_tools.mcp_server import build
+from bambu_tools.session import PrinterState
+from fakes import FakeSession, FakeTarget
+
+FRAME = b"\xff\xd8 a camera frame"
+
+
+@pytest.fixture
+def common(tmp_path: Path) -> list[str]:
+    """Options that point every command at a config for a printer that does not exist."""
+    (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
+        f'[slicer]\nstudio_app = "{tmp_path / "No Studio.app"}"\n',
+        encoding="utf-8",
+    )
+    return [f"--config={config}"]
+
+
+@pytest.fixture
+def target(idle_h2s: PrinterState, monkeypatch: pytest.MonkeyPatch) -> FakeTarget:
+    """Fakes that the commands get in place of connections to a printer."""
+    idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://printer.test:322/streaming/live/1"}
+    fake = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS", "err_code": 0}))
+    monkeypatch.setattr(cli, "Target", lambda **_settings: fake)
+    return fake
+
+
+def _run(common: list[str], body: Callable[[Client], Awaitable[None]]) -> None:
+    async def main() -> None:
+        async with Client(build(common)) as client:
+            await body(client)
+
+    asyncio.run(main())
+
+
+def _text(block: object) -> str:
+    assert isinstance(block, TextContent)
+    return block.text
+
+
+def _image(block: object) -> ImageContent:
+    assert isinstance(block, ImageContent)
+    return block
+
+
+async def _ok(client: Client, tool: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    result = await client.call_tool(tool, args or {})
+    assert not result.is_error, result.content
+    assert result.structured_content is not None
+    return result.structured_content
+
+
+def test_tools_that_act_on_the_printer_are_marked(common: list[str]) -> None:
+    async def body(client: Client) -> None:
+        tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+        for name in ("print_file", "stop_job", "delete_file"):
+            hints = tools[name].annotations
+            assert hints is not None
+            assert hints.destructive_hint is True
+        for name in ("printer_status", "check_file"):
+            hints = tools[name].annotations
+            assert hints is not None
+            assert hints.read_only_hint is True
+        # No default: a caller has to state whether the user approved.
+        assert "user_approved" in tools["print_file"].input_schema["required"]
+
+    _run(common, body)
+
+
+def test_print_file_without_approval_uploads_and_starts_nothing(
+    common: list[str], target: FakeTarget, sliced_file: Callable[..., Path]
+) -> None:
+    async def body(client: Client) -> None:
+        arguments = {"file": str(sliced_file()), "user_approved": False}
+        result = await _ok(client, "print_file", arguments)
+        assert (result["ok"], result["started"], result["approval_missing"]) == (False, False, True)
+        assert target.fake_storage.uploaded == []
+        assert target.fake_session.sent == []
+
+    _run(common, body)
+
+
+def test_print_file_with_approval_uploads_and_starts(
+    common: list[str], target: FakeTarget, sliced_file: Callable[..., Path]
+) -> None:
+    file = sliced_file()
+
+    async def body(client: Client) -> None:
+        result = await _ok(client, "print_file", {"file": str(file), "user_approved": True})
+        assert result["ok"] is True
+        assert result["started"] is True
+        assert target.fake_storage.uploaded == [(file, "cube.gcode.3mf")]
+        assert [(section, name) for section, name, _ in target.fake_session.sent] == [
+            ("print", "project_file")
+        ]
+
+    _run(common, body)
+
+
+def test_printer_status_summarizes_and_leaves_the_serial_out(
+    common: list[str], target: FakeTarget
+) -> None:
+    target.fake_session.state.status["upgrade_state"] = {"sn": target.fake_session.serial}
+
+    async def body(client: Client) -> None:
+        status = await _ok(client, "printer_status", {"report": True})
+        assert status["idle"] is True
+        assert status["firmware"] == "01.02.00.00"
+        assert status["external_spool"] == {"type": "PLA", "color": "161616FF"}
+        assert status["report"]["upgrade_state"] == {"sn": "<serial>"}
+        assert target.fake_session.serial not in json.dumps(status)
+        assert "report" not in await _ok(client, "printer_status")
+
+    _run(common, body)
+
+
+def test_snapshot_returns_the_frame_as_an_image(
+    common: list[str], target: FakeTarget, tmp_path: Path
+) -> None:
+    target.fake_camera.frame = FRAME
+
+    async def body(client: Client) -> None:
+        result = await client.call_tool("snapshot", {})
+        [block] = result.content
+        assert _image(block).mime_type == "image/jpeg"
+        assert base64.b64decode(_image(block).data) == FRAME
+
+        saved = tmp_path / "bed.png"
+        result = await client.call_tool("snapshot", {"output": str(saved)})
+        note, block = result.content
+        assert str(saved) in _text(note)
+        assert _image(block).mime_type == "image/png"
+        assert saved.read_bytes() == FRAME
+
+    _run(common, body)
+
+
+def test_wait_job_and_delete_file_reach_the_printer(common: list[str], target: FakeTarget) -> None:
+    async def body(client: Client) -> None:
+        waited = await _ok(client, "wait_job", {"timeout_s": 5})
+        assert (waited["ok"], waited["gcode_state"], waited["timed_out"]) == (True, "FINISH", False)
+        # A name that looks like an option is still taken as the name.
+        await _ok(client, "delete_file", {"name": "--json.gcode.3mf"})
+        assert target.fake_storage.deleted == ["--json.gcode.3mf"]
+
+    _run(common, body)
+
+
+def test_a_command_that_cannot_run_is_a_tool_error(common: list[str]) -> None:
+    async def body(client: Client) -> None:
+        result = await client.call_tool("list_presets", {"kind": "machine"})
+        assert result.is_error
+        assert "cannot read Bambu Studio's preset index" in _text(result.content[0])
+        result = await client.call_tool("check_file", {"file": "cube.gcode.3mf"})
+        assert result.is_error
+        assert "not an absolute path" in _text(result.content[0])
+
+    _run(common, body)

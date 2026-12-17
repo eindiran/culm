@@ -1,0 +1,163 @@
+"""Tests for preset merging and for running the slicer, with Bambu Studio replaced by a fake."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from bambu_tools.connection import PrinterError
+from bambu_tools.slicer import SlicerSettings, flatten, preset_names, resolve, slice_model
+
+PRESETS = {
+    "machine/base.json": {
+        "name": "base",
+        "machine_start_gcode": "G28 ; home all axes",
+        "machine_end_gcode": "; base end",
+        "nozzle_diameter": ["0.4"],
+        "printer_model": "Model X",
+        "default_print_profile": "Standard",
+        "default_filament_profile": ["PLA Basic"],
+    },
+    "machine/start template.json": {
+        "name": "start template",
+        "setting_id": "T1",
+        "instantiation": "false",
+        "machine_start_gcode": "; printer start",
+        "machine_end_gcode": "; template end",
+    },
+    "machine/Printer 0.4.json": {
+        "name": "Printer 0.4",
+        "inherits": "base",
+        "include": ["start template"],
+        "instantiation": "true",
+        "machine_end_gcode": "; own end",
+    },
+    "machine/Model X.json": {"name": "Model X", "default_bed_type": "Textured PEI Plate"},
+    "process/Standard.json": {
+        "name": "Standard",
+        "instantiation": "true",
+        "compatible_printers": ["Printer 0.4"],
+    },
+    "process/Wide.json": {
+        "name": "Wide",
+        "instantiation": "true",
+        "compatible_printers": ["Printer 0.8"],
+    },
+    "filament/PLA Basic.json": {
+        "name": "PLA Basic",
+        "instantiation": "true",
+        "compatible_printers": ["Printer 0.4"],
+    },
+    # Bambu Studio writes a slash in a preset's name as a space in its file name.
+    "filament/Support PA PET @base.json": {"name": "Support PA/PET @base", "filament_type": "PA"},
+    "filament/Support PA PET.json": {
+        "name": "Support PA/PET",
+        "inherits": "Support PA/PET @base",
+        "instantiation": "true",
+    },
+}
+
+# Stands in for Bambu Studio: reports success and writes its arguments and the printer
+# preset it was given as the sliced file, or reports a failure when the model is bad.stl.
+FAKE_STUDIO = """#!{python}
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+outdir = Path(args[args.index("--outputdir") + 1])
+machine = Path(args[args.index("--load-settings") + 1].split(";")[0])
+if args[-1].endswith("bad.stl"):
+    result = {{"return_code": -100, "error_string": "The model has no volume."}}
+else:
+    result = {{"return_code": 0, "sliced_plates": [{{"warning_message": "thin walls"}}]}}
+    sliced = {{"args": args, "machine": json.loads(machine.read_text())}}
+    (outdir / args[args.index("--export-3mf") + 1]).write_text(json.dumps(sliced))
+(outdir / "result.json").write_text(json.dumps(result))
+"""
+
+
+@pytest.fixture
+def studio_app(tmp_path: Path) -> Path:
+    """A directory laid out like Bambu Studio's app bundle, with a few presets."""
+    app = tmp_path / "Studio.app" / "Contents"
+    profiles = app / "Resources" / "profiles" / "BBL"
+    index: dict[str, list[dict[str, object]]] = {}
+    for name, preset in PRESETS.items():
+        path = profiles / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(preset), encoding="utf-8")
+        kind = "machine_model" if "default_bed_type" in preset else name.split("/")[0]
+        index.setdefault(f"{kind}_list", []).append({"name": preset["name"], "sub_path": name})
+    profiles.with_suffix(".json").write_text(json.dumps(index), encoding="utf-8")
+    executable = app / "MacOS" / "BambuStudio"
+    executable.parent.mkdir()
+    executable.write_text(FAKE_STUDIO.format(python=sys.executable), encoding="utf-8")
+    executable.chmod(0o755)
+    return app
+
+
+def test_flatten_prefers_own_keys_then_templates_then_parents(studio_app: Path) -> None:
+    merged = flatten(SlicerSettings(studio_app).profiles, "machine", "Printer 0.4")
+    assert merged["machine_start_gcode"] == "; printer start"
+    assert merged["machine_end_gcode"] == "; own end"
+    assert merged["nozzle_diameter"] == ["0.4"]
+    assert merged["name"] == "Printer 0.4"
+    assert "setting_id" not in merged
+    assert "include" not in merged
+    assert merged["inherits"] == ""
+
+
+def test_preset_names_lists_only_selectable_presets(studio_app: Path) -> None:
+    assert preset_names(SlicerSettings(studio_app).profiles, "machine") == ["Printer 0.4"]
+
+
+def test_a_preset_is_found_by_its_name_when_its_file_is_named_otherwise(studio_app: Path) -> None:
+    profiles = SlicerSettings(studio_app).profiles
+    assert preset_names(profiles, "filament") == ["PLA Basic", "Support PA/PET"]
+    assert flatten(profiles, "filament", "Support PA/PET")["filament_type"] == "PA"
+    with pytest.raises(PrinterError, match="no filament preset named 'Support PA PET'"):
+        flatten(profiles, "filament", "Support PA PET")
+
+
+def test_resolve_takes_defaults_from_the_printer_preset(studio_app: Path) -> None:
+    presets = resolve(SlicerSettings(studio_app, machine="Printer 0.4"))
+    assert presets.name("process") == "Standard"
+    assert presets.name("filament") == "PLA Basic"
+    assert presets.bed_type == "Textured PEI Plate"
+
+
+def test_resolve_refuses_what_does_not_fit(studio_app: Path) -> None:
+    with pytest.raises(PrinterError, match="no printer preset"):
+        resolve(SlicerSettings(studio_app))
+    with pytest.raises(PrinterError, match="preset 'Wide' is not for"):
+        resolve(SlicerSettings(studio_app, machine="Printer 0.4", process="Wide"))
+    with pytest.raises(PrinterError, match="no machine preset named"):
+        resolve(SlicerSettings(studio_app, machine="Printer 0.6"))
+
+
+def test_slice_model_passes_merged_presets_and_the_build_plate(
+    studio_app: Path, tmp_path: Path
+) -> None:
+    model = tmp_path / "cube.stl"
+    model.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
+    output = tmp_path / "cube.gcode.3mf"
+    settings = SlicerSettings(studio_app, machine="Printer 0.4", bed_type="Cool Plate")
+    report = slice_model(model, output, settings)
+    assert report.warnings == ("thin walls",)
+    sliced = json.loads(output.read_text("utf-8"))
+    assert sliced["machine"]["machine_start_gcode"] == "; printer start"
+    args = sliced["args"]
+    assert args[args.index("--curr-bed-type") + 1] == "Cool Plate"
+    assert "--min-save" in args
+    assert args[-1] == str(model.resolve())
+
+
+def test_slice_model_reports_a_failed_slice(studio_app: Path, tmp_path: Path) -> None:
+    model = tmp_path / "bad.stl"
+    model.write_text("solid\nendsolid\n", encoding="utf-8")
+    settings = SlicerSettings(studio_app, machine="Printer 0.4")
+    with pytest.raises(PrinterError, match="The model has no volume"):
+        slice_model(model, tmp_path / "bad.gcode.3mf", settings)
+    assert not (tmp_path / "bad.gcode.3mf").exists()
+    with pytest.raises(PrinterError, match="no model file"):
+        slice_model(tmp_path / "absent.stl", tmp_path / "out.gcode.3mf", settings)

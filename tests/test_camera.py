@@ -1,0 +1,101 @@
+"""Tests for reading the stream's address and taking a snapshot, with ffmpeg replaced by a fake."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from bambu_tools.camera import Camera, Stream, stream_of
+from bambu_tools.connection import PrinterError
+
+# An access code with characters that mean something in a URL.
+CODE = "p@ss/w:rd"
+STREAM = Stream(322, "/streaming/live/1")
+
+# Stands in for ffmpeg. The directory it is in decides what it does: it writes an image
+# and its arguments, fails after printing the address it was given, or does not return.
+FAKE_FFMPEG = """#!{python}
+import json, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+url = args[args.index("-i") + 1]
+mode = Path(__file__).parent.name
+if mode == "fails":
+    sys.exit(f"[rtsp] {{url}}: Server returned 401 Unauthorized")
+if mode == "hangs":
+    time.sleep(30)
+output = Path(args[-1].removeprefix("file:"))
+output.write_bytes(b"frame")
+output.with_suffix(".args").write_text(json.dumps(args))
+"""
+
+
+@pytest.fixture
+def fake_ffmpeg(tmp_path: Path, request: pytest.FixtureRequest) -> str:
+    """Path of a fake ffmpeg that behaves as the test's `mode` parameter says."""
+    executable = tmp_path / getattr(request, "param", "works") / "ffmpeg"
+    executable.parent.mkdir()
+    executable.write_text(FAKE_FFMPEG.format(python=sys.executable), encoding="utf-8")
+    executable.chmod(0o755)
+    return str(executable)
+
+
+def test_stream_of_reads_port_and_path_from_the_status_report() -> None:
+    status = {"ipcam": {"rtsp_url": "rtsps://192.0.2.7:322/streaming/live/1"}}
+    assert stream_of(status) == Stream(322, "/streaming/live/1")
+    assert stream_of({"ipcam": {"rtsp_url": "rtsps://192.0.2.7/live"}}) == Stream(322, "/live")
+
+
+@pytest.mark.parametrize(
+    "status",
+    [{}, {"ipcam": {}}, {"ipcam": {"rtsp_url": "disable"}}, {"ipcam": {"rtsp_url": "rtsps://h"}}],
+)
+def test_stream_of_refuses_a_report_without_a_stream(status: dict[str, object]) -> None:
+    with pytest.raises(PrinterError, match="LAN Only Liveview"):
+        stream_of(status)
+
+
+def test_stream_of_reports_a_malformed_address() -> None:
+    with pytest.raises(PrinterError, match="malformed"):
+        stream_of({"ipcam": {"rtsp_url": "rtsps://192.0.2.7:port/live"}})
+
+
+def test_snapshot_gives_ffmpeg_the_stream_address_with_the_code_escaped(
+    fake_ffmpeg: str, tmp_path: Path
+) -> None:
+    output = tmp_path / "frame.jpg"
+    size = Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, output)
+    assert size == len(b"frame")
+    args = json.loads(output.with_suffix(".args").read_text("utf-8"))
+    assert (
+        args[args.index("-i") + 1] == "rtsps://bblp:p%40ss%2Fw%3Ard@192.0.2.7:322/streaming/live/1"
+    )
+
+
+@pytest.mark.parametrize("fake_ffmpeg", ["fails"], indirect=True)
+def test_a_failed_snapshot_reports_ffmpeg_without_the_access_code(
+    fake_ffmpeg: str, tmp_path: Path
+) -> None:
+    with pytest.raises(PrinterError, match="401 Unauthorized") as caught:
+        Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, tmp_path / "frame.jpg")
+    assert "p%40ss" not in str(caught.value)
+    assert "bblp:<access code>@192.0.2.7" in str(caught.value)
+
+
+@pytest.mark.parametrize("fake_ffmpeg", ["hangs"], indirect=True)
+def test_a_snapshot_that_runs_out_of_time_is_stopped(fake_ffmpeg: str, tmp_path: Path) -> None:
+    camera = Camera("192.0.2.7", CODE, timeout_s=0.5, ffmpeg=fake_ffmpeg)
+    with pytest.raises(PrinterError, match=r"within 0\.5 s") as caught:
+        camera.snapshot(STREAM, tmp_path / "frame.jpg")
+    # The timeout's own exception holds the command line, which holds the access code.
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
+def test_snapshot_refuses_before_running_anything(fake_ffmpeg: str, tmp_path: Path) -> None:
+    with pytest.raises(PrinterError, match=r"must end in \.jpg or \.png"):
+        Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, tmp_path / "frame.gif")
+    with pytest.raises(PrinterError, match="not installed"):
+        Camera("192.0.2.7", CODE, ffmpeg="no-such-ffmpeg").snapshot(STREAM, tmp_path / "f.jpg")
+    assert list(tmp_path.glob("*.args")) == []

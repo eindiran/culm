@@ -1,0 +1,101 @@
+"""Tests for the print gates and the snapshot command, with the printer replaced by fakes."""
+
+import argparse
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from bambu_tools import cli
+from bambu_tools.camera import Stream
+from bambu_tools.connection import PrinterError
+from bambu_tools.session import PrinterState
+from fakes import FakeSession, FakeTarget
+
+
+def _args(file: Path, *, approved: bool) -> argparse.Namespace:
+    return argparse.Namespace(file=file, plate=1, name=None, user_approved=approved, json=False)
+
+
+def test_print_without_approval_uploads_and_starts_nothing(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    target = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS"}))
+    result = cli.start(_args(sliced_file(), approved=False), target)  # ty: ignore[invalid-argument-type]
+    assert result.code == 1
+    assert "--user-approved" in result.lines[-1]
+    assert result.document["approval_missing"] is True
+    assert target.fake_storage.uploaded == []
+    assert target.fake_session.sent == []
+
+
+def test_print_with_a_problem_uploads_and_starts_nothing(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    idle_h2s.status["gcode_state"] = "RUNNING"
+    target = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS"}))
+    result = cli.start(_args(sliced_file(), approved=True), target)  # ty: ignore[invalid-argument-type]
+    assert result.code == 1
+    assert result.document["problems"] == ["the printer is not idle: its state is RUNNING"]
+    assert target.fake_storage.uploaded == []
+    assert target.fake_session.sent == []
+
+
+def test_approved_print_uploads_then_sends_project_file(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    file = sliced_file()
+    target = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS", "err_code": 0}))
+    result = cli.start(_args(file, approved=True), target)  # ty: ignore[invalid-argument-type]
+    assert result.code == 0
+    assert target.fake_storage.uploaded == [(file, "cube.gcode.3mf")]
+    [(section, name, fields)] = target.fake_session.sent
+    assert (section, name, fields["url"]) == ("print", "project_file", "ftp:///cube.gcode.3mf")
+    assert result.document["started"] is True
+
+
+def test_a_rejected_start_is_reported_as_not_started(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    reply: dict[str, object] = {
+        "result": "fail",
+        "reason": "Unsupported print file path or name",
+    }
+    target = FakeTarget(FakeSession(idle_h2s, reply))
+    result = cli.start(_args(sliced_file(), approved=True), target)  # ty: ignore[invalid-argument-type]
+    assert result.code == 1
+    assert result.document["started"] is False
+    assert result.lines[-1].startswith("not started: result=fail")
+
+
+def test_snapshot_takes_the_stream_the_printer_reports(idle_h2s: PrinterState) -> None:
+    idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://192.0.2.7:322/streaming/live/1"}
+    target = FakeTarget(FakeSession(idle_h2s, None))
+    output = Path("frames/now.png")
+    result = cli.snapshot(argparse.Namespace(output=output), target)  # ty: ignore[invalid-argument-type]
+    assert target.fake_camera.taken == [(Stream(322, "/streaming/live/1"), output)]
+    assert result.document == {"image": str(output.absolute()), "bytes": 1234}
+
+
+def test_snapshot_names_the_image_itself_when_given_no_name(idle_h2s: PrinterState) -> None:
+    idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://192.0.2.7:322/streaming/live/1"}
+    target = FakeTarget(FakeSession(idle_h2s, None))
+    cli.snapshot(argparse.Namespace(output=None), target)  # ty: ignore[invalid-argument-type]
+    [(_, output)] = target.fake_camera.taken
+    assert output.name.startswith("snapshot-")
+    assert output.suffix == ".jpg"
+
+
+def test_snapshot_without_a_reported_stream_runs_no_camera(idle_h2s: PrinterState) -> None:
+    idle_h2s.status["ipcam"] = {"rtsp_url": "disable"}
+    target = FakeTarget(FakeSession(idle_h2s, None))
+    with pytest.raises(PrinterError, match="no camera stream"):
+        cli.snapshot(argparse.Namespace(output=None), target)  # ty: ignore[invalid-argument-type]
+    assert target.fake_camera.taken == []
+
+
+def test_run_reports_a_bad_argument_without_exiting() -> None:
+    with pytest.raises(PrinterError, match="invalid choice: 'nozzle'"):
+        cli.run(["presets", "nozzle"])
+    with pytest.raises(PrinterError, match="unrecognized arguments: --fast"):
+        cli.run(["status", "--fast"])
