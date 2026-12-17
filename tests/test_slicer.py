@@ -3,6 +3,7 @@ Tests for preset merging and for running the slicer, with Bambu Studio replaced 
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -60,10 +61,11 @@ PRESETS = {
     },
 }
 
-# Stands in for Bambu Studio: reports success and writes its arguments and the printer
-# preset it was given as the sliced file, or reports a failure when the model is bad.stl.
+# Stands in for Bambu Studio: reports success and writes its arguments, the printer preset
+# it was given and whether its stdin is a pipe as the sliced file, or reports a failure
+# when the model is bad.stl.
 FAKE_STUDIO = """#!{python}
-import json, sys
+import json, os, stat, sys
 from pathlib import Path
 args = sys.argv[1:]
 outdir = Path(args[args.index("--outputdir") + 1])
@@ -72,7 +74,8 @@ if args[-1].endswith("bad.stl"):
     result = {{"return_code": -100, "error_string": "The model has no volume."}}
 else:
     result = {{"return_code": 0, "sliced_plates": [{{"warning_message": "thin walls"}}]}}
-    sliced = {{"args": args, "machine": json.loads(machine.read_text())}}
+    shares_stdin = stat.S_ISFIFO(os.fstat(0).st_mode)
+    sliced = {{"args": args, "machine": json.loads(machine.read_text()), "pipe": shares_stdin}}
     (outdir / args[args.index("--export-3mf") + 1]).write_text(json.dumps(sliced))
 (outdir / "result.json").write_text(json.dumps(result))
 """
@@ -154,6 +157,25 @@ def test_slice_model_passes_merged_presets_and_the_build_plate(
     assert args[args.index("--curr-bed-type") + 1] == "Cool Plate"
     assert "--min-save" in args
     assert args[-1] == str(model.resolve())
+
+
+def test_bambu_studio_does_not_share_the_stdin_of_the_process_that_runs_it(
+    studio_app: Path, tmp_path: Path
+) -> None:
+    model = tmp_path / "cube.stl"
+    model.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
+    output = tmp_path / "cube.gcode.3mf"
+    # This process reads from a pipe while it slices, as `culm mcp` does.
+    read_end, write_end = os.pipe()
+    saved = os.dup(0)
+    os.dup2(read_end, 0)
+    try:
+        slice_model(model, output, SlicerSettings(studio_app, machine="Printer 0.4"))
+    finally:
+        os.dup2(saved, 0)
+        for descriptor in (saved, read_end, write_end):
+            os.close(descriptor)
+    assert json.loads(output.read_text("utf-8"))["pipe"] is False
 
 
 def test_slice_model_reports_a_failed_slice(studio_app: Path, tmp_path: Path) -> None:

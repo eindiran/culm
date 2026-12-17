@@ -293,8 +293,15 @@ def slice_model(
             settings.executable, preset_files, presets.bed_type, model.resolve(), workdir
         )
         try:
+            # Without a stdin of its own, Bambu Studio would share the one that `culm mcp`
+            # reads its requests from.
             done = subprocess.run(
-                command, capture_output=True, timeout=timeout_s, check=False, cwd=workdir
+                command,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=timeout_s,
+                check=False,
+                cwd=workdir,
             )
         except subprocess.TimeoutExpired as e:
             raise PrinterError(f"Bambu Studio did not finish within {timeout_s:g} s") from e
