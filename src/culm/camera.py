@@ -101,13 +101,17 @@ class Camera:
             raise PrinterError(f"{self.ffmpeg} is not installed or not on PATH")
         secret = quote(self.access_code, safe="")
         url = f"rtsps://{USERNAME}:{secret}@{self.host}:{stream.port}{stream.path}"
+        # ffmpeg writes beside `output`, and the frame takes its place only once it is
+        # whole. An image that was there before is then neither taken for the new frame
+        # nor lost to a snapshot that fails.
+        partial = output.with_name(f".{output.stem}.partial{output.suffix}")
         command = [
             executable,
             *("-nostdin", "-hide_banner", "-loglevel", "error"),
             *("-rtsp_transport", "tcp", *_verify_off(executable), "-i", url),
             # -q:v 2 is near the top of the JPEG quality scale, and PNG ignores it.
             *("-frames:v", "1", "-update", "1", "-q:v", "2"),
-            *("-y", f"file:{output.absolute()}"),
+            *("-y", f"file:{partial.absolute()}"),
         ]
         try:
             done = subprocess.run(
@@ -117,15 +121,19 @@ class Camera:
                 timeout=self.timeout_s,
                 check=False,
             )
+            size = partial.stat().st_size if partial.is_file() else 0
+            if done.returncode == 0 and size:
+                partial.replace(output)
+                return size
         except subprocess.TimeoutExpired:
             # Not chained: the exception holds the command line, and so the access code.
             raise PrinterError(
                 f"no camera frame: none arrived within {self.timeout_s:g} s"
             ) from None
         except OSError as e:
-            raise PrinterError(f"cannot run {executable}: {e.strerror}") from e
-        if done.returncode == 0 and output.is_file() and output.stat().st_size:
-            return output.stat().st_size
+            raise PrinterError(f"cannot save a camera frame to {output}: {e.strerror}") from e
+        finally:
+            partial.unlink(missing_ok=True)
         errors = done.stderr.decode(errors="replace")
         errors = errors.replace(secret, _HIDDEN).replace(self.access_code, _HIDDEN).strip()
         reason = errors.splitlines()[-1] if errors else f"ffmpeg exit status {done.returncode}"

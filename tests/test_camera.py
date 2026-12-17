@@ -15,9 +15,10 @@ from culm.connection import PrinterError
 CODE = "p@ss/w:rd"
 STREAM = Stream(322, "/streaming/live/1")
 
-# Stands in for ffmpeg. The directory it is in decides what it does: it writes an image
-# and its arguments, fails after printing the address it was given, or does not return.
-# Asked to describe its RTSP input, it lists a certificate option unless it is "old".
+# Stands in for ffmpeg. The directory it is in decides what it does: it writes an image,
+# fails after printing the address it was given, does not return, or ends without an
+# image. It leaves its arguments in args.json beside itself. Asked to describe its RTSP
+# input, it lists a certificate option unless it is "old".
 FAKE_FFMPEG = """#!{python}
 import json, sys, time
 from pathlib import Path
@@ -30,9 +31,9 @@ if mode == "fails":
     sys.exit(f"[rtsp] {{url}}: Server returned 401 Unauthorized")
 if mode == "hangs":
     time.sleep(30)
-output = Path(args[-1].removeprefix("file:"))
-output.write_bytes(b"frame")
-output.with_suffix(".args").write_text(json.dumps(args))
+Path(__file__).with_name("args.json").write_text(json.dumps(args))
+if mode != "empty":
+    Path(args[-1].removeprefix("file:")).write_bytes(b"frame")
 """
 
 
@@ -46,6 +47,10 @@ def fake_ffmpeg(tmp_path: Path, request: pytest.FixtureRequest) -> str:
     executable.write_text(FAKE_FFMPEG.format(python=sys.executable), encoding="utf-8")
     executable.chmod(0o755)
     return str(executable)
+
+
+def _arguments(fake_ffmpeg: str) -> list[str]:
+    return json.loads(Path(fake_ffmpeg).with_name("args.json").read_text("utf-8"))
 
 
 def test_stream_of_reads_port_and_path_from_the_status_report() -> None:
@@ -73,8 +78,8 @@ def test_snapshot_gives_ffmpeg_the_stream_address_with_the_code_escaped(
 ) -> None:
     output = tmp_path / "frame.jpg"
     size = Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, output)
-    assert size == len(b"frame")
-    args = json.loads(output.with_suffix(".args").read_text("utf-8"))
+    assert (size, output.read_bytes()) == (len(b"frame"), b"frame")
+    args = _arguments(fake_ffmpeg)
     assert (
         args[args.index("-i") + 1] == "rtsps://bblp:p%40ss%2Fw%3Ard@192.0.2.7:322/streaming/live/1"
     )
@@ -88,8 +93,7 @@ def test_the_certificate_check_is_turned_off_only_where_ffmpeg_has_the_option(
 ) -> None:
     output = tmp_path / "frame.jpg"
     Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, output)
-    args = json.loads(output.with_suffix(".args").read_text("utf-8"))
-    assert ("-tls_verify" in args) is turned_off
+    assert ("-tls_verify" in _arguments(fake_ffmpeg)) is turned_off
 
 
 @pytest.mark.parametrize("fake_ffmpeg", ["fails"], indirect=True)
@@ -112,9 +116,22 @@ def test_a_snapshot_that_runs_out_of_time_is_stopped(fake_ffmpeg: str, tmp_path:
     assert caught.value.__suppress_context__
 
 
+@pytest.mark.parametrize("fake_ffmpeg", ["empty", "fails", "hangs"], indirect=True)
+def test_a_snapshot_without_a_frame_keeps_the_image_that_was_there(
+    fake_ffmpeg: str, tmp_path: Path
+) -> None:
+    output = tmp_path / "frame.jpg"
+    output.write_bytes(b"an earlier frame")
+    with pytest.raises(PrinterError, match="no camera frame"):
+        Camera("192.0.2.7", CODE, timeout_s=0.5, ffmpeg=fake_ffmpeg).snapshot(STREAM, output)
+    assert [(path.name, path.read_bytes()) for path in tmp_path.glob("*frame*")] == [
+        ("frame.jpg", b"an earlier frame")
+    ]
+
+
 def test_snapshot_refuses_before_running_anything(fake_ffmpeg: str, tmp_path: Path) -> None:
     with pytest.raises(PrinterError, match=r"must end in \.jpg or \.png"):
         Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, tmp_path / "frame.gif")
     with pytest.raises(PrinterError, match="not installed"):
         Camera("192.0.2.7", CODE, ffmpeg="no-such-ffmpeg").snapshot(STREAM, tmp_path / "f.jpg")
-    assert list(tmp_path.glob("*.args")) == []
+    assert not Path(fake_ffmpeg).with_name("args.json").exists()
