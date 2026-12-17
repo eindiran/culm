@@ -3,6 +3,7 @@ Tests for reading a sliced file and for the checks that guard a print start.
 """
 
 import hashlib
+import tracemalloc
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -77,10 +78,9 @@ def test_read_job_reports_an_archive_whose_gcode_is_marked_as_encrypted(
         read_job(path)
 
 
-def test_read_job_takes_a_gcode_without_line_ends(tmp_path: Path) -> None:
+def test_read_job_does_not_gather_a_gcode_without_line_ends(tmp_path: Path) -> None:
     path = tmp_path / "flat.gcode.3mf"
-    # Several pieces long.
-    gcode = b"G1 X1 Y1 " * 400_000
+    gcode = b"G1 X1 Y1 " * 2_500_000
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("Metadata/plate_1.gcode", gcode)
         archive.writestr("Metadata/plate_1.gcode.md5", hashlib.md5(gcode).hexdigest())
@@ -88,8 +88,16 @@ def test_read_job_takes_a_gcode_without_line_ends(tmp_path: Path) -> None:
             "Metadata/slice_info.config",
             '<config><plate><metadata key="index" value="1"/></plate></config>',
         )
-    job = read_job(path)
+    size = len(gcode)
+    del gcode
+    tracemalloc.start()
+    try:
+        job = read_job(path)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
     assert (job.settings, job.md5_matches) == ({}, True)
+    assert peak < size / 2
 
 
 def test_a_matching_job_on_an_idle_printer_has_no_problems(

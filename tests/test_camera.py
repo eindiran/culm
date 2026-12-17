@@ -16,9 +16,10 @@ CODE = "p@ss/w:rd"
 STREAM = Stream(322, "/streaming/live/1")
 
 # Stands in for ffmpeg. The directory it is in decides what it does: it writes an image,
-# fails after printing the address it was given, does not return, or ends without an
-# image. It leaves its arguments in args.json beside itself. Asked to describe its RTSP
-# input, it lists a certificate option unless it is "old".
+# fails after printing the address it was given, does not return, ends without an image,
+# or fails with half an image written. It leaves its arguments in args.json beside
+# itself. Asked to describe its RTSP input, it lists a certificate option unless it is
+# "old".
 FAKE_FFMPEG = """#!{python}
 import json, sys, time
 from pathlib import Path
@@ -32,8 +33,12 @@ if mode == "fails":
 if mode == "hangs":
     time.sleep(30)
 Path(__file__).with_name("args.json").write_text(json.dumps(args))
+output = Path(args[-1].removeprefix("file:"))
+if mode == "half":
+    output.write_bytes(b"half a fr")
+    sys.exit("[rtsp] the stream ended")
 if mode != "empty":
-    Path(args[-1].removeprefix("file:")).write_bytes(b"frame")
+    output.write_bytes(b"frame")
 """
 
 
@@ -116,7 +121,7 @@ def test_a_snapshot_that_runs_out_of_time_is_stopped(fake_ffmpeg: str, tmp_path:
     assert caught.value.__suppress_context__
 
 
-@pytest.mark.parametrize("fake_ffmpeg", ["empty", "fails", "hangs"], indirect=True)
+@pytest.mark.parametrize("fake_ffmpeg", ["empty", "half", "fails", "hangs"], indirect=True)
 def test_a_snapshot_without_a_frame_keeps_the_image_that_was_there(
     fake_ffmpeg: str, tmp_path: Path
 ) -> None:
