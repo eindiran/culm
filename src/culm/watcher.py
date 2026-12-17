@@ -14,6 +14,7 @@ from __future__ import annotations
 import enum
 import json
 import logging
+import os
 import time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
@@ -279,8 +280,15 @@ class EventLog:
         Add one event to the end of the log.
         """
         self.directory.mkdir(parents=True, exist_ok=True)
-        with self.file.open("a", encoding="utf-8") as log:
-            log.write(json.dumps(asdict(event)) + "\n")
+        line = json.dumps(asdict(event)) + "\n"
+        with self.file.open("ab+") as log:
+            if log.seek(0, os.SEEK_END):
+                log.seek(-1, os.SEEK_END)
+                if log.read(1) != b"\n":
+                    # A write that was cut short left a line without its end. The event
+                    # starts a line of its own, or `read` would skip it with that one.
+                    line = "\n" + line
+            log.write(line.encode())
 
     def read(self, limit: int | None = None) -> list[dict[str, object]]:
         """

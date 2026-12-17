@@ -140,7 +140,9 @@ def test_the_log_leaves_out_a_line_that_is_not_an_event(tmp_path: Path) -> None:
     log = EventLog(tmp_path)
     log.append(Event(Kind.JOB_STARTED, "2026-01-02T03:00:00+00:00", "PREPARE", "cube"))
     with log.file.open("ab") as file:
-        file.write(b'{"kind": "job_fin\n[1, 2]\n\xff\xfe\n\n')
+        file.write(b"[1, 2]\n\xff\xfe\n\n")
+        # A write that was cut short: a part of an event, and no end of line.
+        file.write(b'{"kind": "job_pau')
     log.append(Event(Kind.JOB_FINISHED, "2026-01-02T04:00:00+00:00", "FINISH", "cube"))
     assert [event["kind"] for event in log.read()] == ["job_started", "job_finished"]
     assert [event["kind"] for event in log.read(1)] == ["job_finished"]
