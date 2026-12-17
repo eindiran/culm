@@ -7,6 +7,7 @@ name = "bambu-tools"
 version = "0.1.0"
 description = "LAN tooling for a Bambu Lab printer in LAN Only mode with Developer Mode"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "paho-mqtt>=2.2",
