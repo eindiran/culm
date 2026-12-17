@@ -82,6 +82,9 @@ success, 1 when the printer or a check says no, and 2 for a command line it cann
 _WATCHED = ("gcode_state", "stg_cur", "layer_num", "print_error")
 # The `stg_cur` of a printer that is in no stage of a job. An idle H2S reports -1.
 _NO_STAGE = 255
+# The most any number on the command line may be. A wait of more seconds than a clock
+# can count raises OverflowError.
+_MOST = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -526,7 +529,7 @@ class _RaisingParser(argparse.ArgumentParser):
 
 def _number[N: (int, float)](kind: type[N], minimum: float, unit: str = "") -> Callable[[str], N]:
     """
-    An argparse type: a finite number, of `unit` if one is given, that is `minimum` or more.
+    An argparse type: a number from `minimum` to `_MOST`, of `unit` if one is given.
     """
     of_unit = f" of {unit}" if unit else ""
 
@@ -539,6 +542,8 @@ def _number[N: (int, float)](kind: type[N], minimum: float, unit: str = "") -> C
             raise argparse.ArgumentTypeError(f"{text!r} is not a number{of_unit}")
         if value < minimum:
             raise argparse.ArgumentTypeError(f"{text} is below {minimum:g}")
+        if value > _MOST:
+            raise argparse.ArgumentTypeError(f"{text} is above {_MOST:g}")
         return value
 
     return parse

@@ -244,6 +244,8 @@ def test_run_reports_a_bad_argument_without_exiting() -> None:
         ["watch", "--minutes=-1"],
         ["check", "--plate=0", "x"],
         ["status", "--timeout=nan"],
+        ["status", "--timeout=1e10"],
+        ["watch", "--minutes=1e9"],
         ["print", "x.gcode.3mf", "--user"],
         ["events", "--lim=2"],
         [],
