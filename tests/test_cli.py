@@ -153,8 +153,11 @@ def test_watch_waits_for_a_named_job_that_the_printer_has_not_begun(
     ]
     assert (result.code, result.document["timed_out"]) == (0, False)
 
-    never = _watch(FakeSession(idle_h2s, None), minutes=0, job="another")
+    never = _watch(FakeSession(idle_h2s, None), minutes=0.001, job="another")
     assert (never.code, never.document["timed_out"]) == (1, True)
+    unchanged = never.document["changes"]
+    assert isinstance(unchanged, list)
+    assert len(unchanged) == 1
     assert never.lines == ["the printer has not begun another: its last job is cube"]
 
 

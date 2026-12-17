@@ -292,12 +292,15 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
             named = args.job is None or fields.get("subtask_name") == args.job
             return named and fields.get("gcode_state") in IDLE_STATES
 
+        seen = None
         while True:
-            seen = watched()
-            now = datetime.now(UTC).isoformat(timespec="seconds")
-            changes.append({"time": now, **dict(zip(_WATCHED, seen, strict=True))})
-            if not args.json:
-                print(_progress(fields), flush=True)
+            # The wait below also ends when the time is up, with nothing changed.
+            if watched() != seen:
+                seen = watched()
+                now = datetime.now(UTC).isoformat(timespec="seconds")
+                changes.append({"time": now, **dict(zip(_WATCHED, seen, strict=True))})
+                if not args.json:
+                    print(_progress(fields), flush=True)
             remaining = deadline - time.monotonic()
             if done() or remaining <= 0:
                 break
