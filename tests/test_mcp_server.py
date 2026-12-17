@@ -15,11 +15,14 @@ from mcp import Client
 from mcp.types import ImageContent, TextContent
 
 from culm import cli
+from culm.connection import PrinterError
 from culm.mcp_server import build
 from culm.session import PrinterState
 from fakes import FakeSession, FakeTarget
 
 FRAME = b"\xff\xd8 a camera frame"
+# The cap the server's docstring and its record name.
+MOST_ONE_CALL_WAITS_S = 300.0
 
 
 @pytest.fixture
@@ -167,6 +170,25 @@ def test_wait_job_and_delete_file_reach_the_printer(common: list[str], target: F
         assert target.fake_storage.deleted == ["--json.gcode.3mf"]
 
     _run(common, body)
+
+
+def test_slice_model_gives_bambu_studio_no_longer_than_one_call_waits(
+    common: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allowed: list[float] = []
+
+    def slice_model(_model: Path, _output: Path, _settings: object, timeout_s: float) -> None:
+        allowed.append(timeout_s)
+        raise PrinterError("Bambu Studio did not finish")
+
+    monkeypatch.setattr(cli, "slice_model", slice_model)
+
+    async def body(client: Client) -> None:
+        result = await client.call_tool("slice_model", {"model": str(tmp_path / "cube.stl")})
+        assert result.is_error
+
+    _run(common, body)
+    assert allowed == [MOST_ONE_CALL_WAITS_S]
 
 
 def test_a_command_that_cannot_run_is_a_tool_error(common: list[str]) -> None:

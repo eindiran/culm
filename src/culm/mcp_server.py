@@ -157,6 +157,8 @@ class _Tools:
             "--bed-type": bed_type,
         }
         chosen = [f"{name}={value}" for name, value in options.items() if value]
+        # Bambu Studio gets no longer than any other call waits.
+        chosen.append(f"--slice-timeout={_WAIT_MAX_S:g}")
         return self.run("slice", *chosen, "--", _absolute(model))
 
     @_tool(_READ)
