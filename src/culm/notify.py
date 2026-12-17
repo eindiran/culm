@@ -24,6 +24,24 @@ DEFAULT_PRIORITY = 3
 _TOPIC = re.compile(r"[-_A-Za-z0-9]{1,64}")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """
+    Turns a redirect into the error of its status.
+
+    urllib follows the redirect of a POST with a GET that has no body, which the server
+    answers with 200, so the notification would be lost and counted as sent:
+    https://docs.python.org/3/library/urllib.request.html#urllib.request.HTTPRedirectHandler.redirect_request
+    """
+
+    def redirect_request(self, *_args: object, **_fields: object) -> None:
+        """
+        No request follows a redirect.
+        """
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 class NotifyError(Exception):
     """
     A notification that was not delivered to the server. Its text never holds the topic.
@@ -113,7 +131,7 @@ class Ntfy:
         try:
             # The status says that the server took the notification. The body is not read:
             # one that breaks off would make a delivered notification look undelivered.
-            with urllib.request.urlopen(request, timeout=self.timeout_s):
+            with _OPENER.open(request, timeout=self.timeout_s):
                 pass
         except urllib.error.HTTPError as e:
             # Not chained, like the cases below: the error holds the address, and so the topic.

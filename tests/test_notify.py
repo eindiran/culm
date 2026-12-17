@@ -13,6 +13,7 @@ import pytest
 from culm.notify import NotifyError, Ntfy, read_topic
 
 TOPIC = "culm-Zm9vYmFy_1"
+MOVED = 301
 
 
 class Recorder(http.server.HTTPServer):
@@ -42,6 +43,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(b"this is no HTTP answer\r\n\r\n")
             return
         self.send_response(recorder.status)
+        if recorder.status == MOVED:
+            self.send_header("Location", f"{recorder.url}/elsewhere")
         # More than the body that follows, like an answer that breaks off.
         self.send_header("Content-Length", "100")
         self.end_headers()
@@ -49,6 +52,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     do_POST = _record  # noqa: N815 - the name http.server looks up
     do_PUT = _record  # noqa: N815
+    do_GET = _record  # noqa: N815
 
     def log_message(self, format: str, *args: object) -> None:
         """
@@ -100,6 +104,13 @@ def test_a_refusal_is_an_error_that_leaves_the_topic_out(server: Recorder) -> No
         Ntfy(TOPIC, server.url).send("Print finished", "done")
     assert TOPIC not in str(caught.value)
     assert caught.value.__cause__ is None
+
+
+def test_a_redirect_is_an_error_and_is_not_followed(server: Recorder) -> None:
+    server.status = MOVED
+    with pytest.raises(NotifyError, match="answered 301"):
+        Ntfy(TOPIC, server.url).send("Print finished", "done")
+    assert [(method, path) for method, path, _, _ in server.requests] == [("POST", f"/{TOPIC}")]
 
 
 def test_an_answer_that_is_not_http_is_an_error_that_leaves_the_topic_out(server: Recorder) -> None:
