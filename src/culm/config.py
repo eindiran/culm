@@ -24,7 +24,8 @@ ntfy_topic_file = "~/.config/culm/ntfy_topic"    # without the file nothing is s
 ntfy_server = "https://ntfy.sh"
 ```
 
-Every key is optional.
+Every key is optional. A key that is not listed here is an error, so that a misspelled
+limit does not pass for a limit that is set.
 """
 
 from __future__ import annotations
@@ -39,6 +40,13 @@ from culm.slicer import DEFAULT_STUDIO_APP, SlicerSettings
 from culm.watcher import Settings as WatcherSettings
 
 DEFAULT_CONFIG_FILE = Path("~/.config/culm/config.toml")
+# The keys of the file, by table. The empty name is the top level.
+_KEYS = {
+    "": ("host", "access_code_file", "ca_file", "limits", "slicer", "watcher"),
+    "limits": ("max_print_minutes", "max_filament_grams"),
+    "slicer": ("machine", "process", "filament", "bed_type", "studio_app"),
+    "watcher": ("data_dir", "photo", "ntfy_topic_file", "ntfy_server"),
+}
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,14 @@ def _limit(table: dict[str, object], key: str, path: Path) -> float | None:
     raise PrinterError(f"{path}: limits.{key} must be a positive number")
 
 
+def _reject_unknown_keys(document: dict[str, dict[str, object]], path: Path) -> None:
+    for table, keys in _KEYS.items():
+        for key in document.get(table, {}) if table else document:
+            if key not in keys:
+                name = f"{table}.{key}" if table else key
+                raise PrinterError(f"{path}: unknown key {name}: the keys are {', '.join(keys)}")
+
+
 def load_config(path: Path) -> Config:
     """
     Read the settings at `path`. A missing file gives the defaults.
@@ -87,6 +103,7 @@ def load_config(path: Path) -> Config:
     watcher = document.get("watcher", {})
     if not all(isinstance(table, dict) for table in (limits, slicer, watcher)):
         raise PrinterError(f"{path}: limits, slicer and watcher must be tables")
+    _reject_unknown_keys(document, path)
     for key in ("data_dir", "ntfy_topic_file", "ntfy_server"):
         if not isinstance(watcher.get(key, ""), str):
             raise PrinterError(f"{path}: watcher.{key} must be a string")

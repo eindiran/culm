@@ -58,3 +58,20 @@ def test_watcher_keys_are_read_and_the_rest_keep_their_defaults(tmp_path: Path) 
     path.write_text('[watcher]\nphoto = "yes"\n', encoding="utf-8")
     with pytest.raises(PrinterError, match=r"watcher\.photo must be true or false"):
         load_config(path)
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("[limits]\nmax_print_minute = 30\n", r"limits\.max_print_minute: the keys are max_print_"),
+        ("hostname = 'printer.test'\n", "unknown key hostname: the keys are host, "),
+        ("[limit]\nmax_print_minutes = 30\n", "unknown key limit: "),
+    ],
+)
+def test_a_key_the_file_format_does_not_have_is_an_error(
+    tmp_path: Path, text: str, named: str
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(PrinterError, match=named):
+        load_config(path)
