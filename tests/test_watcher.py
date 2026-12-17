@@ -151,10 +151,12 @@ def test_the_log_leaves_out_a_line_that_is_not_an_event(tmp_path: Path) -> None:
 @dataclass
 class ScriptedSession:
     """
-    A session whose printer sends the next scripted report each time the watcher waits.
+    A session whose printer sends the next scripted report each time the watcher waits,
+    and answers a request for its status with the next of `answers` while there is one.
     """
 
     reports: list[dict[str, object]]
+    answers: list[dict[str, object]] = field(default_factory=list)
     state: PrinterState = field(default_factory=PrinterState)
 
     def __enter__(self) -> Self:
@@ -173,18 +175,30 @@ class ScriptedSession:
         return done()
 
     def refresh(self, _timeout_s: float | None = None) -> bool:
-        return False
+        if not self.answers:
+            return False
+        self.state.status.update(self.answers.pop(0))
+        return True
 
 
 @dataclass
 class ScriptedTarget:
+    """
+    A printer whose sessions play `reports` and `answers`. With `reports` None, or once
+    `unreachable` holds a reason, no session can be opened.
+    """
+
     reports: list[dict[str, object]] | None
+    answers: list[dict[str, object]] = field(default_factory=list)
+    unreachable: list[str] = field(default_factory=list)
     fake_camera: FakeCamera = field(default_factory=lambda: FakeCamera(frame=b"frame"))
 
     def session(self) -> ScriptedSession:
+        if self.unreachable:
+            raise PrinterError(self.unreachable.pop(0))
         if self.reports is None:
             raise PrinterError("cannot connect to printer.test:8883")
-        return ScriptedSession(self.reports)
+        return ScriptedSession(self.reports, self.answers)
 
     def camera(self) -> FakeCamera:
         return self.fake_camera
@@ -276,6 +290,31 @@ def test_an_event_that_cannot_be_logged_is_still_notified(tmp_path: Path) -> Non
     )
     watcher.run(lambda: bool(notifier.sent))
     assert notifier.sent == [("Print paused: cube", "Layer 3 of 10, 30%.", 4, None)]
+
+
+def test_a_quiet_printer_is_asked_for_its_status_and_the_answer_is_followed(
+    tmp_path: Path,
+) -> None:
+    target = ScriptedTarget([report("FINISH")], answers=[report("FINISH"), report("PREPARE")])
+    watcher = watcher_for(target, FakeNotifier(), tmp_path, idle_poll_s=5.0)
+    watcher.run(lambda: bool(watcher.log.read()))
+    assert [event["kind"] for event in watcher.log.read()] == ["job_started"]
+    assert target.answers == []
+
+
+def test_a_printer_that_stays_away_is_logged_once_and_again_when_the_reason_changes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    off, gone = "cannot reach printer.test:8883: timed out", "no route to printer.test"
+    target = ScriptedTarget([report("FINISH")], unreachable=[off, off, off, gone, gone])
+    watcher = watcher_for(target, FakeNotifier(), tmp_path)
+    with caplog.at_level("INFO", logger="culm.watcher"):
+        watcher.run(lambda: target.reports == [])
+    assert caplog.messages == [
+        f"lost the printer: {off}",
+        f"lost the printer: {gone}",
+        "the printer answers again",
+    ]
 
 
 def test_a_printer_that_stays_away_during_a_job_is_reported(tmp_path: Path) -> None:

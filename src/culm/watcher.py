@@ -403,6 +403,8 @@ class Watcher:
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
     _silent_since: float | None = None
+    # Why the printer cannot be followed, as last logged. None while it answers.
+    _lost_for: str | None = None
     _beat_at: float | None = None
 
     def run(self, stop: Callable[[], bool] = lambda: False) -> None:
@@ -417,7 +419,11 @@ class Watcher:
                 reason = str(e)
             if stop():
                 break
-            logger.warning("lost the printer: %s", reason)
+            # Once, and again when the reason changes: a printer that is switched off is
+            # tried every half minute for as long as it is off.
+            if reason != self._lost_for:
+                logger.warning("lost the printer: %s", reason)
+                self._lost_for = reason
             if self._silent_since is None:
                 self._silent_since = self.clock()
             if self.clock() - self._silent_since >= self.settings.lost_after_s:
@@ -445,6 +451,9 @@ class Watcher:
         """
         with self.target.session() as session:
             status = session.wait_for_state().status
+            if self._lost_for is not None:
+                logger.info("the printer answers again")
+            self._lost_for = None
             while not stop():
                 self._silent_since = None
                 self._handle(self.tracker.observe(status, datetime.now(UTC)), status)
