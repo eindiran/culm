@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 _FIRMWARE_MODULE = "ota"
 # States in which the printer is not working on a job.
 IDLE_STATES = frozenset({"IDLE", "FINISH", "FAILED"})
+# The state of a job that the printer has taken and not begun to print.
+_PREPARING = "PREPARE"
 # The id of the external spool in the printer's `vir_slot` list:
 # epistem/h2s-status-report-layout.md
 _EXTERNAL_SPOOL_ID = "255"
@@ -139,6 +141,18 @@ def summary(state: PrinterState) -> dict[str, object]:
     }
 
 
+def layers(status: Mapping[str, object]) -> str | None:
+    """
+    `layer N of M` for the job the status describes, or None when it reports none.
+
+    A job that is preparing has no layer yet, and the printer still reports the one the
+    job before it ended on: epistem/h2s-preparing-reports-last-jobs-layer.md.
+    """
+    if not status.get("total_layer_num") or status.get("gcode_state") == _PREPARING:
+        return None
+    return f"layer {status.get('layer_num')} of {status['total_layer_num']}"
+
+
 def _number(value: object) -> str:
     return f"{value:g}" if isinstance(value, int | float) else str(value)
 
@@ -150,8 +164,8 @@ def _job_line(status: Mapping[str, object], *, idle: bool) -> str | None:
     parts = [str(name)]
     if status.get("mc_percent") is not None:
         parts.append(f"{_number(status['mc_percent'])}%")
-    if status.get("total_layer_num"):
-        parts.append(f"layer {status.get('layer_num')} of {status['total_layer_num']}")
+    if layer := layers(status):
+        parts.append(layer)
     if not idle and status.get("mc_remaining_time") is not None:
         parts.append(f"{_number(status['mc_remaining_time'])} min left")
     return f"{'last job' if idle else 'job'}: {', '.join(parts)}"

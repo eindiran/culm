@@ -85,3 +85,19 @@ def test_the_summary_keeps_the_printers_names_and_adds_model_idle_and_spool(
         "external_spool": {"type": "PLA", "color": "161616FF"},
     }
     assert status.summary(PrinterState())["external_spool"] is None
+
+
+def test_a_job_that_is_preparing_shows_no_layer() -> None:
+    # What an H2S reported while a 15-layer job prepared after one of 100 layers.
+    preparing = {
+        "gcode_state": "PREPARE",
+        "subtask_name": "watcher-test",
+        "mc_percent": 0,
+        "mc_remaining_time": 9,
+        "layer_num": 100,
+        "total_layer_num": 15,
+    }
+    assert status.summarize(PrinterState(status=dict(preparing)))[2] == (
+        "job: watcher-test, 0%, 9 min left"
+    )
+    assert status.layers({**preparing, "gcode_state": "RUNNING", "layer_num": 1}) == "layer 1 of 15"

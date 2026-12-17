@@ -54,7 +54,7 @@ from culm.slicer import (
     preset_names,
     slice_model,
 )
-from culm.status import IDLE_STATES, as_document, summarize, summary
+from culm.status import IDLE_STATES, as_document, layers, summarize, summary
 from culm.storage import Storage, check_name
 from culm.watcher import EventLog, Watcher
 from culm.watcher import Settings as WatcherSettings
@@ -276,8 +276,8 @@ def _progress(fields: Mapping[str, object]) -> str:
     details = []
     if isinstance(stage, int) and 0 <= stage < _NO_STAGE:
         details.append(f"stage {stage}")
-    if fields.get("total_layer_num"):
-        details.append(f"layer {fields.get('layer_num')} of {fields['total_layer_num']}")
+    if layer := layers(fields):
+        details.append(layer)
     if fields.get("mc_percent") is not None:
         details.append(f"{fields['mc_percent']}%")
     if state not in IDLE_STATES and fields.get("mc_remaining_time") is not None:
