@@ -2,6 +2,7 @@
 Tests for reading a sliced file and for the checks that guard a print start.
 """
 
+import hashlib
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -61,6 +62,34 @@ def test_read_job_reports_a_damaged_archive(
     damaged.write_bytes(content)
     with pytest.raises(PrinterError, match="cannot read"):
         read_job(damaged)
+
+
+def test_read_job_reports_an_archive_whose_gcode_is_marked_as_encrypted(
+    sliced_file: Callable[..., Path],
+) -> None:
+    path = sliced_file()
+    content = bytearray(path.read_bytes())
+    # Bit 0 of the flags says encrypted: at offset 6 of a local header, 8 of a central one.
+    content[content.index(b"PK\x03\x04") + 6] |= 1
+    content[content.index(b"PK\x01\x02") + 8] |= 1
+    path.write_bytes(content)
+    with pytest.raises(PrinterError, match=r"cannot read .* encrypted"):
+        read_job(path)
+
+
+def test_read_job_takes_a_gcode_without_line_ends(tmp_path: Path) -> None:
+    path = tmp_path / "flat.gcode.3mf"
+    # Several pieces long.
+    gcode = b"G1 X1 Y1 " * 400_000
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("Metadata/plate_1.gcode", gcode)
+        archive.writestr("Metadata/plate_1.gcode.md5", hashlib.md5(gcode).hexdigest())
+        archive.writestr(
+            "Metadata/slice_info.config",
+            '<config><plate><metadata key="index" value="1"/></plate></config>',
+        )
+    job = read_job(path)
+    assert (job.settings, job.md5_matches) == ({}, True)
 
 
 def test_a_matching_job_on_an_idle_printer_has_no_problems(

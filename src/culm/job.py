@@ -32,6 +32,19 @@ _SIGNATURE_REQUIRED = 0x20000000
 _GENERIC_START_GCODE = "G28 ; home all axes"
 # How much of the G-code is read at a time.
 CHUNK_BYTES = 1 << 20
+# More than any line of the config block has. The longest hold a preset's G-code.
+_LONGEST_LINE_BYTES = 1 << 20
+# What zipfile raises for an archive it cannot read: a missing member is a KeyError, a
+# member marked as encrypted a RuntimeError, an unknown compression a NotImplementedError.
+_UNREADABLE = (
+    OSError,
+    zipfile.BadZipFile,
+    KeyError,
+    zlib.error,
+    EOFError,
+    RuntimeError,
+    NotImplementedError,
+)
 
 
 @dataclass(frozen=True)
@@ -124,6 +137,9 @@ def _scan_gcode(source: IO[bytes]) -> tuple[dict[str, str], str]:
             block.feed(line)
             if block.ended:
                 break
+        if len(rest) > _LONGEST_LINE_BYTES:
+            # A G-code without line ends would otherwise be gathered here whole.
+            rest = b""
     if not block.ended:
         block.feed(rest)
     return block.settings, digest.hexdigest()
@@ -178,7 +194,7 @@ def read_job(path: Path, plate: int = 1) -> PrintJob:
                 else ""
             )
             slice_info = archive.read("Metadata/slice_info.config")
-    except (OSError, zipfile.BadZipFile, KeyError, zlib.error, EOFError, NotImplementedError) as e:
+    except _UNREADABLE as e:
         raise PrinterError(f"cannot read {path} as a sliced .gcode.3mf: {e}") from e
     types, seconds, grams = _plate_info(slice_info, plate)
     return PrintJob(
