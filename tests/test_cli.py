@@ -62,6 +62,18 @@ def test_approved_print_uploads_then_sends_project_file(
     assert result.document["started"] is True
 
 
+def test_an_accepted_start_says_when_the_printer_has_not_begun_yet(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    target = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS"}))
+    result = cli.start(_args(sliced_file(), approved=True), target)  # ty: ignore[invalid-argument-type]
+    assert (result.code, result.document["gcode_state"]) == (0, "FINISH")
+    assert result.lines[-1] == ("started: result=SUCCESS, and it has not left the state FINISH yet")
+    begun = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS"}, becomes="PREPARE"))
+    result = cli.start(_args(sliced_file(), approved=True), begun)  # ty: ignore[invalid-argument-type]
+    assert result.lines[-1] == "started: result=SUCCESS"
+
+
 def test_a_rejected_start_is_reported_as_not_started(
     sliced_file: Callable[..., Path], idle_h2s: PrinterState
 ) -> None:
@@ -210,7 +222,7 @@ def test_a_command_without_the_printer_takes_the_printers_options_unlisted(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     result = cli.run(["events", "--host=printer.test", "--timeout=5", f"--config={tmp_path / 'c'}"])
-    assert result.lines == ["no events"]
+    assert result.lines[0].startswith("no events in ")
     with pytest.raises(SystemExit):
         cli.main(["events", "--help"])
     listed = capsys.readouterr().out
@@ -222,7 +234,9 @@ def test_a_command_without_the_printer_takes_the_printers_options_unlisted(
 def test_events_prints_the_end_of_the_watchers_log(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
     config.write_text(f'[watcher]\ndata_dir = "{tmp_path / "watcher"}"\n', encoding="utf-8")
-    assert cli.run(["events", f"--config={config}"]).lines == ["no events"]
+    assert cli.run(["events", f"--config={config}"]).lines == [
+        f"no events in {tmp_path / 'watcher' / 'events.jsonl'}"
+    ]
     log = EventLog(tmp_path / "watcher")
     for kind in (Kind.JOB_STARTED, Kind.JOB_FINISHED):
         log.append(Event(kind, "2026-01-02T03:04:05+00:00", "FINISH", "cube"))

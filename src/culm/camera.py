@@ -96,6 +96,8 @@ class Camera:
         """
         if output.suffix.lower() not in IMAGE_SUFFIXES:
             raise PrinterError(f"{output.name}: the image name must end in .jpg or .png")
+        if not output.absolute().parent.is_dir():
+            raise PrinterError(f"no directory {output.absolute().parent} to save the frame in")
         executable = shutil.which(self.ffmpeg)
         if executable is None:
             raise PrinterError(f"{self.ffmpeg} is not installed or not on PATH")

@@ -237,6 +237,8 @@ def start(args: argparse.Namespace, target: Target) -> Result:
         outcome = _describe(reply)
         if reply is None and began:
             outcome += f", and its state is now {gcode_state}"
+        elif accepted and not began:
+            outcome += f", and it has not left the state {gcode_state} yet"
         result.document.update(
             started=started, reply=dict(reply or {}), uploaded_as=name, gcode_state=gcode_state
         )
@@ -331,11 +333,11 @@ def snapshot(args: argparse.Namespace, target: Target) -> Result:
     return Result(0, document, [f"saved {output} ({size} bytes)"])
 
 
-def _event_lines(events: Sequence[Mapping[str, object]]) -> list[str]:
+def _event_lines(events: Sequence[Mapping[str, object]], log: EventLog) -> list[str]:
     return [
         " ".join(str(event[key]) for key in ("time", "kind", "job") if event.get(key))
         for event in events
-    ] or ["no events"]
+    ] or [f"no events in {log.file}"]
 
 
 def _interrupt(_signal: int, _frame: object) -> None:
@@ -380,7 +382,7 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
             lambda: deadline is not None and time.monotonic() >= deadline
         )
     events = log.read()[before:]
-    return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events))
+    return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events, log))
 
 
 def events_command(args: argparse.Namespace, config: Config) -> Result:
@@ -389,7 +391,7 @@ def events_command(args: argparse.Namespace, config: Config) -> Result:
     """
     log = EventLog(config.watcher.data_dir.expanduser())
     events = log.read(args.limit)
-    return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events))
+    return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events, log))
 
 
 def slice_command(args: argparse.Namespace, config: Config) -> Result:
@@ -433,6 +435,11 @@ def presets_command(args: argparse.Namespace, config: Config) -> Result:
     """
     profiles = config.slicer.profiles
     names = preset_names(profiles, args.kind)
+    if args.machine and args.machine not in preset_names(profiles, "machine"):
+        raise PrinterError(
+            f"Bambu Studio has no printer preset named {args.machine!r} "
+            "(culm presets machine lists them)"
+        )
     if args.machine and args.kind != "machine":
         names = [
             name

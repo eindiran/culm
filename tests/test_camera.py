@@ -132,6 +132,8 @@ def test_a_snapshot_without_a_frame_keeps_the_image_that_was_there(
 def test_snapshot_refuses_before_running_anything(fake_ffmpeg: str, tmp_path: Path) -> None:
     with pytest.raises(PrinterError, match=r"must end in \.jpg or \.png"):
         Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, tmp_path / "frame.gif")
+    with pytest.raises(PrinterError, match=r"no directory .*absent to save the frame in"):
+        Camera("192.0.2.7", CODE, ffmpeg=fake_ffmpeg).snapshot(STREAM, tmp_path / "absent/f.jpg")
     with pytest.raises(PrinterError, match="not installed"):
         Camera("192.0.2.7", CODE, ffmpeg="no-such-ffmpeg").snapshot(STREAM, tmp_path / "f.jpg")
     assert not Path(fake_ffmpeg).with_name("args.json").exists()

@@ -163,6 +163,8 @@ def read_job(path: Path, plate: int = 1) -> PrintJob:
     Raises `PrinterError` when the file is not a sliced `.gcode.3mf` or lacks the plate.
     """
     gcode_name = f"Metadata/plate_{plate}.gcode"
+    if not path.is_file():
+        raise PrinterError(f"no sliced file at {path}")
     try:
         with zipfile.ZipFile(path) as archive:
             names = set(archive.namelist())

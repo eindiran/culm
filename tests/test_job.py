@@ -31,6 +31,8 @@ def test_read_job_refuses_a_file_that_is_not_sliced(
     plain.write_text("not a zip", encoding="utf-8")
     with pytest.raises(PrinterError, match="cannot read"):
         read_job(plain)
+    with pytest.raises(PrinterError, match=r"no sliced file at .*absent\.gcode\.3mf$"):
+        read_job(tmp_path / "absent.gcode.3mf")
     with pytest.raises(PrinterError, match="plate 2"):
         read_job(sliced_file(), plate=2)
 
