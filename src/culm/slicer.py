@@ -283,6 +283,10 @@ def slice_model(
     """
     if not model.is_file():
         raise PrinterError(f"no model file at {model}")
+    if output.is_dir():
+        raise PrinterError(f"{output} is a directory: name the sliced file")
+    if output.exists() and output.samefile(model):
+        raise PrinterError(f"{output} is the model: the sliced file would replace it")
     presets = resolve(settings)
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)

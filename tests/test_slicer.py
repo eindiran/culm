@@ -187,3 +187,17 @@ def test_slice_model_reports_a_failed_slice(studio_app: Path, tmp_path: Path) ->
     assert not (tmp_path / "bad.gcode.3mf").exists()
     with pytest.raises(PrinterError, match="no model file"):
         slice_model(tmp_path / "absent.stl", tmp_path / "out.gcode.3mf", settings)
+
+
+def test_slice_model_refuses_an_output_that_is_the_model_or_a_directory(
+    studio_app: Path, tmp_path: Path
+) -> None:
+    model = tmp_path / "cube.3mf"
+    model.write_text("the model", encoding="utf-8")
+    settings = SlicerSettings(studio_app, machine="Printer 0.4")
+    with pytest.raises(PrinterError, match="is the model"):
+        slice_model(model, tmp_path / "." / "cube.3mf", settings)
+    with pytest.raises(PrinterError, match="is a directory"):
+        slice_model(model, tmp_path, settings)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["Studio.app", "cube.3mf"]
+    assert model.read_text("utf-8") == "the model"
