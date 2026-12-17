@@ -63,6 +63,10 @@ class PrinterState:
     """
     The printer's latest reply to each command, by command name.
     """
+    reports: int = 0
+    """
+    How many status reports have been merged into `status`.
+    """
 
     @property
     def complete(self) -> bool:
@@ -89,6 +93,7 @@ class PrinterState:
                 self.replies[command] = reply
             case {"print": dict(status)}:
                 self.status.update(status)
+                self.reports += 1
             case _:
                 logger.debug("ignoring a report of another kind")
 
@@ -211,13 +216,16 @@ class PrinterSession:
 
     def refresh(self, timeout_s: float | None = None) -> bool:
         """
-        Ask for a full status report and wait for it. False when none arrives in time.
+        Ask for a full status report and wait for a report. False when none arrives in time.
 
-        The status is empty while the answer is awaited, and stays empty without one.
+        The status keeps what earlier reports said. A report that arrives ahead of the
+        full one may carry only what changed, and the status is whole with it too.
         """
-        self.state.status.clear()
+        # What is queued came before the request and is no answer to it.
+        self.wait(lambda: False, 0)
+        seen = self.state.reports
         self.request(_PUSH_ALL)
-        return self.wait(lambda: "gcode_state" in self.state.status, timeout_s)
+        return self.wait(lambda: self.state.reports > seen, timeout_s)
 
     def command(self, section: str, name: str, **fields: object) -> Mapping[str, object] | None:
         """

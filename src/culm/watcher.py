@@ -202,9 +202,10 @@ class Tracker:
         state = status.get("gcode_state")
         if not isinstance(state, str):
             return []
-        error = status.get("print_error")
+        # A report that carries only what changed says nothing about what it leaves out.
+        error = status.get("print_error", self.print_error)
         error = error if isinstance(error, int) else 0
-        health = _health_codes(status.get("hms"))
+        health = _health_codes(status["hms"]) if "hms" in status else self.health
         kinds = []
         if self.lost:
             kinds.append(Kind.PRINTER_BACK)

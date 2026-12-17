@@ -1,13 +1,38 @@
 """
-Tests for how report messages are merged into a printer's state.
+Tests for how report messages are merged into a printer's state, and for a session with
+the MQTT client replaced by a fake broker.
 """
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace
 
-from culm.session import PrinterState
+import pytest
+
+from culm import session as session_module
+from culm.connection import PrinterError
+from culm.session import PrinterSession, PrinterState
+
+# A report message, as the printer sends it.
+type Report = dict[str, dict[str, object]]
+
+FIRMWARE: Report = {
+    "info": {"command": "get_version", "module": [{"name": "ota", "sw_ver": "1.2"}]}
+}
+PRINTING: Report = {
+    "print": {
+        "command": "push_status",
+        "gcode_state": "RUNNING",
+        "subtask_name": "cube",
+        "layer_num": 3,
+        "print_error": 0,
+    }
+}
 
 
-def _report(document: dict[str, object]) -> bytes:
+def _report(document: object) -> bytes:
     return json.dumps(document).encode()
 
 
@@ -48,3 +73,108 @@ def test_command_replies_are_kept_apart_from_status() -> None:
     }
     assert "result" not in state.status
     assert state.status["gcode_state"] == "FINISH"
+
+
+@dataclass
+class FakeBroker:
+    """
+    Stands in for paho's client: it accepts or refuses the login and answers each request
+    with the next list of reports scripted for its command.
+    """
+
+    refuses_login: bool = False
+    answers: dict[str, list[list[Report]]] = field(default_factory=dict)
+    requests: list[dict[str, object]] = field(default_factory=list)
+    subscribed: list[str] = field(default_factory=list)
+    on_connect: Callable[..., None] | None = None
+    on_message: Callable[..., None] | None = None
+
+    def username_pw_set(self, _username: str, _password: str) -> None:
+        return None
+
+    def tls_set_context(self, _context: object) -> None:
+        return None
+
+    def connect(self, _host: str, _port: int) -> None:
+        return None
+
+    def loop_start(self) -> None:
+        assert self.on_connect is not None
+        self.on_connect(self, None, None, SimpleNamespace(is_failure=self.refuses_login), None)
+
+    def loop_stop(self) -> None:
+        return None
+
+    def disconnect(self) -> None:
+        return None
+
+    def subscribe(self, topic: str) -> None:
+        self.subscribed.append(topic)
+
+    def publish(self, _topic: str, payload: str) -> None:
+        [request] = json.loads(payload).values()
+        self.requests.append(request)
+        scripted = self.answers.get(request["command"], [])
+        assert self.on_message is not None
+        for document in scripted.pop(0) if scripted else []:
+            self.on_message(self, None, SimpleNamespace(payload=_report(document)))
+
+
+@pytest.fixture
+def broker(monkeypatch: pytest.MonkeyPatch) -> FakeBroker:
+    """
+    A broker that every session of the test connects to, for the printer SERIAL.
+    """
+    fake = FakeBroker(answers={"get_version": [[FIRMWARE]], "pushall": [[PRINTING]]})
+    monkeypatch.setattr(session_module.mqtt, "Client", lambda _version: fake)
+    monkeypatch.setattr(session_module, "build_tls_context", lambda _ca_file: None)
+    monkeypatch.setattr(session_module, "read_serial", lambda *_args: "SERIAL")
+    return fake
+
+
+def _session(timeout_s: float = 0.05) -> PrinterSession:
+    return PrinterSession("printer.test", "12345678", Path("ca.cer"), timeout_s=timeout_s)
+
+
+def test_a_session_subscribes_and_asks_for_firmware_and_status(broker: FakeBroker) -> None:
+    with _session() as session:
+        state = session.wait_for_state()
+    assert broker.subscribed == ["device/SERIAL/report"]
+    assert [request["command"] for request in broker.requests] == ["get_version", "pushall"]
+    assert (state.modules, state.status["subtask_name"]) == (FIRMWARE["info"]["module"], "cube")
+
+
+def test_a_refused_login_is_reported(broker: FakeBroker) -> None:
+    broker.refuses_login = True
+    with _session() as session, pytest.raises(PrinterError, match="refused the login"):
+        session.wait_for_state()
+    assert broker.requests == []
+
+
+def test_a_printer_that_sends_nothing_is_reported(broker: FakeBroker) -> None:
+    broker.answers.clear()
+    with _session() as session, pytest.raises(PrinterError, match="sent no report"):
+        session.wait_for_state()
+
+
+def test_refresh_keeps_the_status_whole_when_a_partial_report_comes_first(
+    broker: FakeBroker,
+) -> None:
+    changed_only: Report = {
+        "print": {"command": "push_status", "gcode_state": "RUNNING", "layer_num": 4}
+    }
+    broker.answers["pushall"].append([changed_only, PRINTING])
+    with _session() as session:
+        session.wait_for_state()
+        assert session.refresh()
+        assert session.state.status == {**PRINTING["print"], "layer_num": 4}
+        assert not session.refresh()
+
+
+def test_a_command_returns_the_printers_reply_or_none(broker: FakeBroker) -> None:
+    broker.answers["pause"] = [[{"print": {"command": "pause", "result": "SUCCESS"}}]]
+    with _session() as session:
+        session.wait_for_state()
+        assert session.command("print", "pause", param="") == {"result": "SUCCESS"}
+        assert session.command("print", "pause", param="") is None
+    assert broker.requests[-1] == {"sequence_id": "0", "command": "pause", "param": ""}

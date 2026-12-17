@@ -99,6 +99,15 @@ def test_trouble_without_a_change_of_state_needs_attention_once() -> None:
     assert tracker.health == frozenset({"0300010000010001"})
 
 
+def test_a_report_that_leaves_out_error_and_health_changes_neither() -> None:
+    trouble = {"print_error": STOP_ERROR, "hms": [{"attr": 0x03000100, "code": 0x00010001}]}
+    tracker = Tracker()
+    tracker.observe(report("RUNNING", **trouble), NOW)
+    changed_only: dict[str, object] = {"gcode_state": "RUNNING", "layer_num": 4}
+    assert kinds(tracker, changed_only, report("RUNNING", **trouble)) == [[], []]
+    assert kinds(tracker, report("RUNNING"), report("RUNNING", **trouble)) == [[], ["attention"]]
+
+
 def test_silence_is_reported_once_and_only_during_a_job() -> None:
     tracker = Tracker()
     tracker.observe(report("RUNNING"), NOW)
