@@ -45,6 +45,10 @@ _TICK_S = 2.0
 _BEAT_S = 30.0
 _HIGH_PRIORITY = 4
 _DEFAULT_PRIORITY = 3
+# How often a notification is sent before the watcher gives it up, and the seconds
+# between two tries.
+_NOTIFY_TRIES = 3
+_NOTIFY_RETRY_S = 10.0
 
 
 class Kind(enum.StrEnum):
@@ -460,15 +464,29 @@ class Watcher:
             logger.info("%s", event.title)
             self.log.append(replace(event, snapshot=image.name) if image else event)
             if event.kind in NOTIFIES and self.notifier is not None:
-                try:
-                    self.notifier.send(
-                        event.title,
-                        event.message,
-                        priority=_HIGH_PRIORITY if event.kind in _URGENT else _DEFAULT_PRIORITY,
-                        image=image if self.settings.photo else None,
-                    )
-                except NotifyError as e:
-                    logger.warning("no notification for %s: %s", event.kind, e)
+                self._notify(self.notifier, event, image if self.settings.photo else None)
+
+    def _notify(self, notifier: Notifier, event: Event, image: Path | None) -> None:
+        """
+        Send the notification of `event`, again after a pause while it does not get through.
+
+        The last try goes without the image, for a server that takes no attachments.
+        """
+        priority = _HIGH_PRIORITY if event.kind in _URGENT else _DEFAULT_PRIORITY
+        for tries_left in reversed(range(_NOTIFY_TRIES)):
+            try:
+                notifier.send(
+                    event.title,
+                    event.message,
+                    priority=priority,
+                    image=image if tries_left else None,
+                )
+            except NotifyError as e:
+                logger.warning("no notification for %s: %s", event.kind, e)
+                if tries_left:
+                    self.sleep(_NOTIFY_RETRY_S)
+            else:
+                return
 
     def _snapshot(self, event: Event, status: Mapping[str, object]) -> Path | None:
         path = self.log.snapshot_path(event)

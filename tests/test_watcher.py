@@ -181,12 +181,16 @@ class ScriptedTarget:
 
 @dataclass
 class FakeNotifier:
+    """
+    Records what it is asked to send. The first `failures` sends do not get through.
+    """
+
     sent: list[tuple[str, str, int, Path | None]] = field(default_factory=list)
-    fails: bool = False
+    failures: int = 0
 
     def send(self, title: str, message: str, *, priority: int = 3, image: Path | None) -> None:
         self.sent.append((title, message, priority, image))
-        if self.fails:
+        if len(self.sent) <= self.failures:
             raise NotifyError("the ntfy server answered 429 Too Many Requests")
 
 
@@ -232,13 +236,19 @@ def test_a_finished_job_is_logged_with_a_frame_and_notified(tmp_path: Path, phot
     ]
 
 
-def test_a_notification_that_fails_leaves_the_event_in_the_log(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("failures", "images"), [(1, [True, True]), (9, [True, True, False])])
+def test_a_notification_that_fails_is_tried_again_and_last_without_its_image(
+    tmp_path: Path, failures: int, images: list[bool]
+) -> None:
     target = ScriptedTarget([report("RUNNING"), report("PAUSE")])
-    notifier = FakeNotifier(fails=True)
+    notifier = FakeNotifier(failures=failures)
+    pauses: list[float] = []
     watcher = watcher_for(target, notifier, tmp_path)
+    watcher.sleep = pauses.append
     watcher.run(lambda: bool(watcher.log.read()))
     assert [event["kind"] for event in watcher.log.read()] == ["job_paused"]
-    assert len(notifier.sent) == 1
+    assert [image is not None for _, _, _, image in notifier.sent] == images
+    assert pauses == [10.0] * (len(images) - 1)
 
 
 def test_a_printer_that_stays_away_during_a_job_is_reported(tmp_path: Path) -> None:
