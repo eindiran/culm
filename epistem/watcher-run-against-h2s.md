@@ -73,10 +73,10 @@ stopped or failed job, a print error or health message, and a printer that stops
 answering. The tests cover those with the printer replaced.
 
 High for what ran: a 40 s run on the Mac with the poll interval set to 8 s and no
-notifier, four deploys to the Docker host with status read through docker exec after
+notifier, five deploys to the Docker host with status read through docker exec after
 each, a snapshot and a test notification through docker exec, and one 9-minute print
-that the deployed container followed. The print and the notifications came before the
-command, the container and the config directory were renamed from bambu to culm. Since
-the rename the container has started with notifications on, read the status and saved a
-snapshot, and has sent no notification. That print's job_started event carried the layer
-number of the job before it.
+that the deployed container followed. The print came before the command, the container
+and the config directory were renamed from bambu to culm. Since the rename the container
+has read the status, saved a snapshot and sent a test notification that a poll of the
+topic returned, and has followed no print. That print's job_started event carried the
+layer number of the job before it.
