@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 FTPS_PORT = 990
+# ftplib reports a control connection that the server closed as EOFError, which is in
+# ftplib.all_errors and is no OSError: https://docs.python.org/3/library/ftplib.html#ftplib.all_errors
 # Time allowed for the server to confirm a stored file.
 UPLOAD_TIMEOUT_S = 120.0
 # ftplib's marker for a timeout argument that was not given.
@@ -104,7 +106,7 @@ class Storage:
             self._ftp.prot_p()
         except ftplib.error_perm as e:
             raise PrinterError(f"the printer's file server refused the login: {e}") from e
-        except (ftplib.Error, OSError) as e:
+        except ftplib.all_errors as e:
             raise PrinterError(f"cannot reach the file server at {host}:{FTPS_PORT}: {e}") from e
 
     def __enter__(self) -> Self:
@@ -124,7 +126,7 @@ class Storage:
         """
         try:
             self._ftp.quit()
-        except (ftplib.Error, OSError):
+        except ftplib.all_errors:
             self._ftp.close()
 
     def files(self) -> list[StoredFile]:
@@ -133,7 +135,7 @@ class Storage:
         """
         try:
             names = self._ftp.nlst()
-        except (ftplib.Error, OSError) as e:
+        except ftplib.all_errors as e:
             raise PrinterError(f"cannot list the printer's storage: {e}") from e
         found = []
         for name in sorted(names):
@@ -142,7 +144,7 @@ class Storage:
             except ftplib.error_perm:
                 # SIZE fails on a directory.
                 continue
-            except (ftplib.Error, OSError) as e:
+            except ftplib.all_errors as e:
                 raise PrinterError(f"cannot list the printer's storage: {e}") from e
             if size is not None:
                 found.append(StoredFile(name, size))
@@ -168,7 +170,7 @@ class Storage:
             raise PrinterError(
                 f"the printer refused the file ({e}); check that a USB drive is inserted"
             ) from e
-        except (ftplib.Error, OSError) as e:
+        except ftplib.all_errors as e:
             raise PrinterError(f"the upload of {name} failed: {e}") from e
         expected = local.stat().st_size
         if size != expected:
@@ -182,5 +184,5 @@ class Storage:
         check_name(name)
         try:
             self._ftp.delete(f"/{name}")
-        except (ftplib.Error, OSError) as e:
+        except ftplib.all_errors as e:
             raise PrinterError(f"cannot delete {name}: {e}") from e
