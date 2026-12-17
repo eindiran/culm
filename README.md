@@ -45,7 +45,7 @@ pre-commit install
 | `culm files` | Lists the files on the USB drive. `--delete NAME` deletes one |
 | `culm check FILE` | Compares a sliced `.gcode.3mf` with the printer and lists the problems |
 | `culm print FILE --user-approved` | Runs the same checks, uploads the file, starts the print |
-| `culm watch` | Follows the current job until the printer is idle. `--minutes` sets how long |
+| `culm watch` | Follows the current job until the printer is idle. `--minutes` sets how long, `--job NAME` waits for the job `print` named |
 | `culm pause`, `resume`, `stop` | Controls the current job |
 | `culm snapshot [IMAGE]` | Saves one camera frame as a `.jpg` or `.png` file |
 | `culm mcp` | Serves these commands to agents as MCP tools over stdio |

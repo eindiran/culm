@@ -199,7 +199,8 @@ class Tracker:
         state = status.get("gcode_state")
         if not isinstance(state, str):
             return []
-        # A report that carries only what changed says nothing about what it leaves out.
+        # A report that carries only what changed says nothing about what it leaves out:
+        # epistem/h2s-job-reports-whole-or-partial.md
         error = status.get("print_error", self.print_error)
         error = error if isinstance(error, int) else 0
         health = health_codes(status["hms"]) if "hms" in status else self.health

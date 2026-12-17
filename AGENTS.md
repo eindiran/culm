@@ -18,6 +18,7 @@ on what it covers.
 - `epistem/h2s-ftps-upload-with-usb-drive.md`: Uploading to the H2S file server with a USB drive inserted
 - `epistem/h2s-idle-sends-no-status.md`: An idle H2S sends no status report until a client asks
 - `epistem/h2s-job-control-commands.md`: An H2S carries out pause, resume and stop sent over MQTT
+- `epistem/h2s-job-reports-whole-or-partial.md`: Whether an H2S's unasked reports during a job carry the whole status
 - `epistem/h2s-preparing-reports-last-jobs-layer.md`: The layer_num an H2S reports while a new job is preparing
 - `epistem/h2s-prints-command-line-slice.md`: An H2S prints a file sliced by culm slice
 - `epistem/h2s-project-file-request.md`: Starting a print on an H2S over MQTT with project_file
