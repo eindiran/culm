@@ -17,6 +17,10 @@ class FakeSession:
     reply: dict[str, object] | None
     sent: list[tuple[str, str, dict[str, object]]] = field(default_factory=list)
     serial: str = "SERIAL"
+    becomes: str | None = None
+    """
+    The state the printer reports once it has been sent a command.
+    """
 
     def __enter__(self) -> Self:
         return self
@@ -32,6 +36,8 @@ class FakeSession:
 
     def command(self, section: str, name: str, **fields: object) -> dict[str, object] | None:
         self.sent.append((section, name, fields))
+        if self.becomes:
+            self.state.status["gcode_state"] = self.becomes
         return self.reply
 
 

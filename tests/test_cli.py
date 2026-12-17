@@ -71,6 +71,18 @@ def test_a_rejected_start_is_reported_as_not_started(
     assert result.lines[-1].startswith("not started: result=fail")
 
 
+@pytest.mark.parametrize(("becomes", "started"), [("PREPARE", True), (None, False)])
+def test_a_start_without_a_reply_goes_by_whether_the_printer_left_idle(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState, becomes: str | None, started: bool
+) -> None:
+    target = FakeTarget(FakeSession(idle_h2s, None, becomes=becomes))
+    result = cli.start(_args(sliced_file(), approved=True), target)  # ty: ignore[invalid-argument-type]
+    assert (result.code, result.document["started"]) == (0 if started else 1, started)
+    assert result.document["gcode_state"] == (becomes or "FINISH")
+    assert "the printer did not reply" in result.lines[-1]
+    assert result.lines[-1].startswith("started" if started else "not started")
+
+
 def test_snapshot_takes_the_stream_the_printer_reports(idle_h2s: PrinterState) -> None:
     idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://192.0.2.7:322/streaming/live/1"}
     target = FakeTarget(FakeSession(idle_h2s, None))

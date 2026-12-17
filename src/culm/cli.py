@@ -201,17 +201,22 @@ def start(args: argparse.Namespace, target: Target) -> Result:
         with target.storage() as storage:
             storage.upload(args.file, name)
         reply = session.command("print", "project_file", **project_file_request(name, args.plate))
-        started = _accepted(reply)
-        if started:
+        accepted = _accepted(reply)
+        if accepted or reply is None:
+            # A job that begins leaves the idle states within seconds. For one whose reply
+            # was lost on the way, that is the only sign that it began.
             session.wait(lambda: session.state.status.get("gcode_state") not in IDLE_STATES)
+        gcode_state = session.state.status.get("gcode_state")
+        began = isinstance(gcode_state, str) and gcode_state not in IDLE_STATES
+        started = accepted or (reply is None and began)
+        outcome = _describe(reply)
+        if reply is None and began:
+            outcome += f", and its state is now {gcode_state}"
         result.document.update(
-            started=started,
-            reply=dict(reply or {}),
-            uploaded_as=name,
-            gcode_state=session.state.status.get("gcode_state"),
+            started=started, reply=dict(reply or {}), uploaded_as=name, gcode_state=gcode_state
         )
         result.lines.append(f"uploaded as {name}")
-        result.lines.append(f"{'started' if started else 'not started'}: {_describe(reply)}")
+        result.lines.append(f"{'started' if started else 'not started'}: {outcome}")
         result.code = 0 if started else 1
     return result
 
