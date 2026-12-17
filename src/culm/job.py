@@ -305,9 +305,10 @@ def _limit_problems(job: PrintJob, limits: Limits) -> list[str]:
         if job.print_seconds is None:
             problems.append("the file does not state its print time, and a time limit is set")
         elif job.print_seconds > limits.max_print_minutes * 60:
+            minutes, seconds = divmod(job.print_seconds, 60)
             problems.append(
-                f"the print takes {job.print_seconds / 60:.1f} minutes, "
-                f"the limit is {limits.max_print_minutes:g}"
+                f"the print takes {minutes} min {seconds} s, "
+                f"the limit is {limits.max_print_minutes:g} min"
             )
     if limits.max_filament_grams is not None:
         if job.filament_grams is None:

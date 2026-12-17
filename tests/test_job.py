@@ -153,11 +153,21 @@ def test_job_problems_cover_filament_checksum_and_limits(
         read_job(sliced_file()), idle_h2s, Limits(max_print_minutes=20, max_filament_grams=10)
     )
     assert limited == [
-        "the print takes 20.9 minutes, the limit is 20",
+        "the print takes 20 min 51 s, the limit is 20 min",
         "the print uses 13.85 g of filament, the limit is 10 g",
     ]
     within = Limits(max_print_minutes=21, max_filament_grams=13.85)
     assert job_problems(read_job(sliced_file()), idle_h2s, within) == []
+
+
+def test_a_print_one_second_over_the_limit_reads_as_over_it(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    job = read_job(sliced_file(prediction="1201"))
+    assert job_problems(job, idle_h2s, Limits(max_print_minutes=20)) == [
+        "the print takes 20 min 1 s, the limit is 20 min"
+    ]
+    assert job_problems(read_job(sliced_file(prediction="1200")), idle_h2s, Limits(20)) == []
 
 
 def test_project_file_request_points_at_the_uploaded_file_and_the_external_spool() -> None:
