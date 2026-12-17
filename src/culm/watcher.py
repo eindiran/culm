@@ -190,9 +190,12 @@ class Tracker:
     health: frozenset[str] = frozenset()
     lost: bool = False
     _last: Mapping[str, object] = field(default_factory=dict, repr=False)
-    # A job that is preparing still reports the layer the job before it ended on:
+    # A job that has just begun still reports the layer the job before it ended on, while
+    # it prepares and in its first report as RUNNING:
     # epistem/h2s-preparing-reports-last-jobs-layer.md
     _layer_is_this_jobs: bool = field(default=True, repr=False)
+    # The layer that the job before ended on, while the new job still reports it.
+    _layer_before: object = field(default=None, repr=False)
     # When the last job_failed or job_paused was raised, until the state changes again.
     _reported_at: datetime | None = field(default=None, repr=False)
 
@@ -223,9 +226,12 @@ class Tracker:
             follows = self._reported_at is not None and now - self._reported_at <= _FOLLOWS
             if trouble and change not in (Kind.JOB_FAILED, Kind.JOB_PAUSED):
                 kinds.append(Kind.JOB_ERROR if follows else Kind.ATTENTION)
-        if state == _PREPARING:
+        if Kind.JOB_STARTED in kinds:
             self._layer_is_this_jobs = False
-        elif state in _PRINTING:
+            self._layer_before = self._last.get("layer_num")
+        elif state == _PREPARING:
+            self._layer_is_this_jobs = False
+        elif state in _PRINTING and status.get("layer_num") != self._layer_before:
             self._layer_is_this_jobs = True
         self.state, self.print_error, self.health, self.lost = state, error, health, False
         self._last = dict(status)
