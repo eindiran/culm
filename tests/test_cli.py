@@ -59,7 +59,8 @@ def test_approved_print_uploads_then_sends_project_file(
     assert target.fake_storage.uploaded == [(file, "cube.gcode.3mf")]
     [(section, name, fields)] = target.fake_session.sent
     assert (section, name, fields["url"]) == ("print", "project_file", "ftp:///cube.gcode.3mf")
-    assert result.document["started"] is True
+    assert (result.document["started"], result.document["job"]) == (True, "cube")
+    assert fields["subtask_name"] == "cube"
 
 
 def test_an_accepted_start_says_when_the_printer_has_not_begun_yet(
@@ -100,8 +101,8 @@ def test_a_start_without_a_reply_goes_by_whether_the_printer_left_idle(
     assert result.lines[-1].startswith("started" if started else "not started")
 
 
-def _watch(session: FakeSession, minutes: float = 5) -> cli.Result:
-    args = argparse.Namespace(minutes=minutes, json=True)
+def _watch(session: FakeSession, minutes: float = 5, job: str | None = None) -> cli.Result:
+    args = argparse.Namespace(minutes=minutes, json=True, job=job)
     return cli.watch(args, FakeTarget(session))  # ty: ignore[invalid-argument-type]
 
 
@@ -132,6 +133,31 @@ def test_watch_says_when_time_ran_out_or_nothing_was_running(idle_h2s: PrinterSt
     assert busy.lines == ["still RUNNING after 0 minutes"]
 
 
+def test_watch_waits_for_a_named_job_that_the_printer_has_not_begun(
+    idle_h2s: PrinterState,
+) -> None:
+    idle_h2s.status.update(gcode_state="FINISH", subtask_name="the job before")
+    reports: list[dict[str, object]] = [
+        {"gcode_state": "PREPARE", "subtask_name": "cube"},
+        {"gcode_state": "RUNNING"},
+        {"gcode_state": "FINISH"},
+    ]
+    result = _watch(FakeSession(idle_h2s, None, reports=reports), job="cube")
+    changes = result.document["changes"]
+    assert isinstance(changes, list)
+    assert [change["gcode_state"] for change in changes] == [
+        "FINISH",
+        "PREPARE",
+        "RUNNING",
+        "FINISH",
+    ]
+    assert (result.code, result.document["timed_out"]) == (0, False)
+
+    never = _watch(FakeSession(idle_h2s, None), minutes=0, job="another")
+    assert (never.code, never.document["timed_out"]) == (1, True)
+    assert never.lines == ["the printer has not begun another: its last job is cube"]
+
+
 def test_watch_prints_a_line_for_a_person_on_each_change(
     idle_h2s: PrinterState, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -145,7 +171,7 @@ def test_watch_prints_a_line_for_a_person_on_each_change(
         print_error=0x0300400C,
     )
     session = FakeSession(idle_h2s, None, reports=[{"gcode_state": "FAILED", "stg_cur": -1}])
-    args = argparse.Namespace(minutes=5, json=False)
+    args = argparse.Namespace(minutes=5, json=False, job=None)
     result = cli.watch(args, FakeTarget(session))  # ty: ignore[invalid-argument-type]
     # Each line starts with the time of day.
     printed = [line.split("  ", 1)[1] for line in capsys.readouterr().out.splitlines()]

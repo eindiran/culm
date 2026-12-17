@@ -32,12 +32,14 @@ are absolute paths on the machine this server runs on.
 To print a model: slice_model, check_file, snapshot to see the bed, then ask the user.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament and the
-build plate and asked whether the bed is clear. Then call wait_job, again while its
-timed_out is true.
+build plate and asked whether the bed is clear. Then call wait_job with the job that
+print_file returned, again while its timed_out is true. Without the job, wait_job takes
+an idle printer for done, also one that has not begun the job yet.
 
-Every result has ok. It is false when the printer or a check said no; problems, reply or
-gcode_state say why. pause_job, resume_job and stop_job act on the printer's current job,
-whoever started it.
+Every result has ok. It is false when a check found a problem, the printer refused, or a
+job did not end in FINISH; problems, reply or gcode_state say why. printer_status is ok
+whenever the printer answered: its problems say whether it can take a job. pause_job,
+resume_job and stop_job act on the printer's current job, whoever started it.
 """
 
 _READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -185,20 +187,31 @@ class _Tools:
         """
         Run check_file's checks, upload the file to the printer's USB drive and start the
         print. With `user_approved` false or a problem found it uploads and starts nothing.
-        `started` says whether the printer took the job, `reply` its answer.
+        `started` says whether the printer took the job, `reply` its answer, and `job` the
+        name to give wait_job.
         """
         options = [f"--plate={plate}", *([f"--name={name}"] if name else [])]
         approval = ["--user-approved"] if user_approved else []
         return self.run("print", *options, *approval, "--", _absolute(file))
 
     @_tool(_READ)
-    def wait_job(self, timeout_s: WaitS = 60.0) -> dict[str, Any]:
+    def wait_job(
+        self,
+        timeout_s: WaitS = 60.0,
+        job: Annotated[
+            str | None,
+            Field(description="The job to wait for: `job` of print_file's result."),
+        ] = None,
+    ) -> dict[str, Any]:
         """
-        Wait until the printer is idle or `timeout_s` has passed. Returns its state and each
-        change of state, stage, layer and error seen meanwhile. `ok` is true only when the
-        job ended in FINISH. While `timed_out` is true the job is still running: call again.
+        Wait until the printer is idle or `timeout_s` has passed. Returns its state and, in
+        `changes`, each change of state, stage, layer and error seen meanwhile with its time.
+        `ok` is true only when the job ended in FINISH. While `timed_out` is true the job is
+        not over: call again. With `job`, an idle printer whose job has another name has not
+        begun yet and counts as not over.
         """
-        return self.run("watch", f"--minutes={timeout_s / 60}")
+        named = [f"--job={job}"] if job else []
+        return self.run("watch", f"--minutes={timeout_s / 60}", *named)
 
     @_tool(_WRITE)
     def pause_job(self) -> dict[str, Any]:

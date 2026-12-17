@@ -225,7 +225,8 @@ def start(args: argparse.Namespace, target: Target) -> Result:
             return result
         with target.storage() as storage:
             storage.upload(args.file, name)
-        reply = session.command("print", "project_file", **project_file_request(name, args.plate))
+        request = project_file_request(name, args.plate)
+        reply = session.command("print", "project_file", **request)
         accepted = _accepted(reply)
         if accepted or reply is None:
             # A job that begins leaves the idle states within seconds. For one whose reply
@@ -240,7 +241,11 @@ def start(args: argparse.Namespace, target: Target) -> Result:
         elif accepted and not began:
             outcome += f", and it has not left the state {gcode_state} yet"
         result.document.update(
-            started=started, reply=dict(reply or {}), uploaded_as=name, gcode_state=gcode_state
+            started=started,
+            reply=dict(reply or {}),
+            uploaded_as=name,
+            job=request["subtask_name"],
+            gcode_state=gcode_state,
         )
         result.lines.append(f"uploaded as {name}")
         result.lines.append(f"{'started' if started else 'not started'}: {outcome}")
@@ -271,6 +276,9 @@ def _progress(fields: Mapping[str, object]) -> str:
 def watch(args: argparse.Namespace, target: Target) -> Result:
     """
     Follow the current job until the printer is idle again or time runs out.
+
+    With `--job` the printer counts as done only when it is idle and its job has that
+    name, so a watch that starts before the printer has begun the job waits for it.
     """
     changes: list[dict[str, object]] = []
     deadline = time.monotonic() + args.minutes * 60
@@ -280,6 +288,10 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
         def watched() -> tuple[object, ...]:
             return tuple(fields.get(key) for key in _WATCHED)
 
+        def done() -> bool:
+            named = args.job is None or fields.get("subtask_name") == args.job
+            return named and fields.get("gcode_state") in IDLE_STATES
+
         while True:
             seen = watched()
             now = datetime.now(UTC).isoformat(timespec="seconds")
@@ -287,27 +299,30 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
             if not args.json:
                 print(_progress(fields), flush=True)
             remaining = deadline - time.monotonic()
-            if fields.get("gcode_state") in IDLE_STATES or remaining <= 0:
+            if done() or remaining <= 0:
                 break
             session.wait(lambda seen=seen: watched() != seen, remaining)
-        final = fields.get("gcode_state")
+        final, name = fields.get("gcode_state"), fields.get("subtask_name")
+        finished = done()
         followed = ("mc_percent", "mc_remaining_time", "layer_num", "total_layer_num")
         document = {
             "gcode_state": final,
-            "timed_out": final not in IDLE_STATES,
+            "timed_out": not finished,
             **{key: fields.get(key) for key in followed},
             "print_error": fields.get("print_error"),
-            "subtask_name": fields.get("subtask_name"),
+            "subtask_name": name,
             "changes": changes,
         }
     if final not in IDLE_STATES:
         ending = f"still {final} after {args.minutes:g} minutes"
+    elif not finished:
+        ending = f"the printer has not begun {args.job}: its last job is {name}"
     elif len(changes) == 1:
         ending = f"the printer is idle: its last job ended in {final}"
     else:
         ending = f"the job ended in {final}"
     # The lines of the changes were printed as they came.
-    return Result(0 if final == "FINISH" else 1, document, [ending])
+    return Result(0 if finished and final == "FINISH" else 1, document, [ending])
 
 
 def _job_control(name: str) -> Callable[[argparse.Namespace, Target], Result]:
@@ -631,6 +646,11 @@ def _parser(
         type=_number(float, 0, "minutes"),
         default=30.0,
         help="how long to follow at most (default: %(default)g)",
+    )
+    watch_parser.add_argument(
+        "--job",
+        metavar="NAME",
+        help="wait for the job of this name, as print gives it, and follow that one",
     )
     for name in ("pause", "resume", "stop"):
         add(name, _job_control(name), f"Send {name} for the current job.")
