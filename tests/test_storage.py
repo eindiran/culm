@@ -134,6 +134,15 @@ def test_a_login_that_fails_is_reported_and_closes_the_connection(
     assert ftp.commands == ["CONNECT printer.test:990", "USER bblp", "close"]
 
 
+def test_a_name_that_cannot_be_a_host_name_is_reported(
+    connect: Callable[[FakeFtp], Storage],
+) -> None:
+    # What the socket module raises for a name with an empty label.
+    not_a_name = UnicodeError("label empty or too long")
+    with pytest.raises(PrinterError, match="cannot reach the file server"):
+        connect(FakeFtp(breaks={"CONNECT": not_a_name}))
+
+
 def test_upload_stores_the_file_in_the_root_under_the_given_name(
     connect: Callable[[FakeFtp], Storage], tmp_path: Path
 ) -> None:

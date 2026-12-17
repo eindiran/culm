@@ -2,6 +2,7 @@
 Tests for reading a certificate's name and the access code file.
 """
 
+import ssl
 from pathlib import Path
 
 import pytest
@@ -36,3 +37,9 @@ def test_access_code_file_missing_or_empty_is_an_error(tmp_path: Path) -> None:
     empty.write_text("\n", encoding="utf-8")
     with pytest.raises(connection.PrinterError, match="is empty"):
         connection.read_access_code(empty)
+
+
+@pytest.mark.parametrize("host", ["a..b", f"{'x' * 70}.test"])
+def test_a_name_that_cannot_be_a_host_name_is_reported(host: str) -> None:
+    with pytest.raises(connection.PrinterError, match=f"cannot reach {host}:8883"):
+        connection.read_serial(host, ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT), 1.0)

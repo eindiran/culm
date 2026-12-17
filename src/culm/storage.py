@@ -107,7 +107,8 @@ class Storage:
         except ftplib.error_perm as e:
             self._ftp.close()
             raise PrinterError(f"the printer's file server refused the login: {e}") from e
-        except ftplib.all_errors as e:
+        except (*ftplib.all_errors, UnicodeError) as e:
+            # UnicodeError: a name that cannot be a host name, such as one with an empty label.
             self._ftp.close()
             raise PrinterError(f"cannot reach the file server at {host}:{FTPS_PORT}: {e}") from e
 

@@ -75,7 +75,8 @@ def read_serial(host: str, context: ssl.SSLContext, timeout_s: float) -> str:
             return common_name(tls.getpeercert())
     except ssl.SSLCertVerificationError as e:
         raise PrinterError(f"{host} did not present a certificate signed by Bambu's CA: {e}") from e
-    except OSError as e:
+    except (OSError, UnicodeError) as e:
+        # UnicodeError: a name that cannot be a host name, such as one with an empty label.
         raise PrinterError(f"cannot reach {host}:{MQTT_PORT}: {e}") from e
 
 
