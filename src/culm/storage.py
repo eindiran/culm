@@ -105,8 +105,10 @@ class Storage:
             self._ftp.login(USERNAME, access_code)
             self._ftp.prot_p()
         except ftplib.error_perm as e:
+            self._ftp.close()
             raise PrinterError(f"the printer's file server refused the login: {e}") from e
         except ftplib.all_errors as e:
+            self._ftp.close()
             raise PrinterError(f"cannot reach the file server at {host}:{FTPS_PORT}: {e}") from e
 
     def __enter__(self) -> Self:

@@ -121,6 +121,19 @@ def test_a_server_that_closes_the_connection_is_reported_and_the_session_still_e
     assert ftp.commands[-2:] == ["QUIT", "close"]
 
 
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [(ftplib.error_perm("530 no"), "refused the login"), (GONE, "cannot reach the file server")],
+)
+def test_a_login_that_fails_is_reported_and_closes_the_connection(
+    connect: Callable[[FakeFtp], Storage], error: Exception, message: str
+) -> None:
+    ftp = FakeFtp(breaks={"USER": error})
+    with pytest.raises(PrinterError, match=message):
+        connect(ftp)
+    assert ftp.commands == ["CONNECT printer.test:990", "USER bblp", "close"]
+
+
 def test_upload_stores_the_file_in_the_root_under_the_given_name(
     connect: Callable[[FakeFtp], Storage], tmp_path: Path
 ) -> None:
