@@ -419,7 +419,8 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
             )
         )
     events = log.read()[before:]
-    return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events, log))
+    lines = _event_lines(events, log) if events else ["no events while the watcher ran"]
+    return Result(0, {"events": events, "log": str(log.file)}, lines)
 
 
 def events_command(args: argparse.Namespace, config: Config) -> Result:

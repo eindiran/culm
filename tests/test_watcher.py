@@ -400,6 +400,26 @@ def test_a_watcher_asked_to_stop_finishes_the_event_it_is_handling(
     [event] = EventLog(tmp_path).read()
     assert (event["kind"], event["snapshot"] is not None) == ("job_failed", True)
     assert result.document["events"] == [event]
+    assert result.lines == [f"{event['time']} job_failed cube"]
+
+
+def test_a_watcher_that_saw_nothing_says_so_and_not_that_its_log_is_empty(tmp_path: Path) -> None:
+    (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
+    (tmp_path / "ca.cer").write_text("", encoding="utf-8")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
+        f'ca_file = "{tmp_path / "ca.cer"}"\n[watcher]\ndata_dir = "{tmp_path}"\n'
+        f'ntfy_topic_file = "{tmp_path / "no-topic"}"\n',
+        encoding="utf-8",
+    )
+    EventLog(tmp_path).append(
+        Event(Kind.JOB_FINISHED, "2026-01-02T04:00:00+00:00", "FINISH", "cube")
+    )
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(cli, "build_tls_context", lambda _ca_file: None)
+        result = cli.run(["watcher", "--minutes=0", f"--config={config}"])
+    assert (result.document["events"], result.lines) == ([], ["no events while the watcher ran"])
 
 
 def test_a_watcher_with_a_certificate_file_it_cannot_read_does_not_start(tmp_path: Path) -> None:
