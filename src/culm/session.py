@@ -173,6 +173,10 @@ class PrinterSession:
         """
         self._client.disconnect()
         self._client.loop_stop()
+        # The client and this session hold each other through the callbacks. Without them
+        # the client is freed here, and with it the two sockets paho wakes its loop with.
+        self._client.on_connect = None
+        self._client.on_message = None
 
     def _publish(self, payload: Mapping[str, object]) -> bool:
         """

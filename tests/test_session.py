@@ -170,6 +170,7 @@ def test_a_session_subscribes_and_asks_for_firmware_and_status(broker: FakeBroke
     with _session() as session:
         state = session.wait_for_state()
     assert broker.received == ["SUBSCRIBE", "get_version", "pushall"]
+    assert (broker.on_connect, broker.on_message) == (None, None)
     assert (state.modules, state.status["subtask_name"]) == (FIRMWARE["info"]["module"], "cube")
 
 
