@@ -1,5 +1,7 @@
 # [culm](https://en.wikipedia.org/wiki/Culm_(botany))
 
+<img src="logo.svg" alt="A bamboo culm with a smiling face" width="96" align="right">
+
 Bambu, from the stem up.
 
 `culm` drives a [Bambu Lab](https://bambulab.com) printer over the LAN: it slices models
