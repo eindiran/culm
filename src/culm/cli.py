@@ -377,9 +377,6 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
     Follow the printer until interrupted: log its events and notify the user.
     """
     settings = target.watcher
-    # Loaded here so that an unusable certificate file ends the watcher at once. The loop
-    # would retry it forever as a printer that cannot be reached.
-    build_tls_context(target.ca_file)
     try:
         topic = read_topic(settings.ntfy_topic_file.expanduser())
         notifier = Ntfy(topic, settings.ntfy_server) if topic else None
@@ -390,6 +387,9 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
             return Result(0, {"sent": True}, ["sent a test notification"])
     except NotifyError as e:
         raise PrinterError(str(e)) from e
+    # Loaded here so that an unusable certificate file ends the watcher at once. The loop
+    # would retry it forever as a printer that cannot be reached.
+    build_tls_context(target.ca_file)
     # INFO, so that a long run shows each event as it is logged.
     logging.getLogger("culm").setLevel(min(logging.INFO, logging.getLogger().level))
     if notifier is None:

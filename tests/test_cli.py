@@ -302,11 +302,12 @@ def test_events_prints_the_end_of_the_watchers_log(tmp_path: Path) -> None:
     assert result.lines == ["2026-01-02T03:04:05+00:00 job_finished cube"]
 
 
-def test_a_test_notification_needs_a_topic(tmp_path: Path) -> None:
+def test_a_test_notification_needs_a_topic_and_no_certificate_file(tmp_path: Path) -> None:
     (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
     config = tmp_path / "config.toml"
     config.write_text(
         f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
+        f'ca_file = "{tmp_path / "absent.cer"}"\n'
         f'[watcher]\nntfy_topic_file = "{tmp_path / "ntfy_topic"}"\n',
         encoding="utf-8",
     )
