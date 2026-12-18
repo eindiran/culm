@@ -15,11 +15,8 @@ from culm.connection import PrinterError
 CODE = "p@ss/w:rd"
 STREAM = Stream(322, "/streaming/live/1")
 
-# Stands in for ffmpeg. The directory it is in decides what it does: it writes an image,
-# fails after printing the address it was given, does not return, ends without an image,
-# or fails with half an image written. It leaves its arguments in args.json beside
-# itself. Asked to describe its RTSP input, it lists a certificate option unless it is
-# "old".
+# Stands in for ffmpeg. The name of the directory it is in is its mode, and it leaves its
+# arguments in args.json beside itself.
 FAKE_FFMPEG = """#!{python}
 import json, sys, time
 from pathlib import Path

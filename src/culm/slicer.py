@@ -6,10 +6,9 @@ ships name parents and templates, so they are merged into full files before a sl
 epistem/studio-cli-ignores-preset-inheritance.md. The command line also takes Cool Plate
 as the build plate unless it is told another: epistem/studio-cli-slice-defaults.md.
 
-A preset is named in one of three ways: by the name of one Bambu Studio ships, by the
-name of one the user saved in Bambu Studio, or by the path of a `.json` file. The last
-two hold what differs from the preset they name in `inherits`, and are merged with it
-like a shipped one: epistem/studio-cli-takes-merged-custom-presets.md.
+A preset is named by the name of one Bambu Studio ships, the name of one the user saved
+in it, or the path of a `.json` file. The last two hold what differs from the preset
+they name in `inherits`: epistem/studio-cli-takes-merged-custom-presets.md.
 """
 
 from __future__ import annotations
@@ -152,8 +151,7 @@ def _saved(saved: Path | None, kind: str) -> dict[str, Path]:
     """
     Files of the presets of `kind` that the user saved in Bambu Studio, by preset name.
 
-    The name is read from the file, as for a shipped preset. A file that is no preset is
-    left out.
+    The name is read from the file. A file that is no preset is left out.
     """
     found: dict[str, Path] = {}
     for path in sorted(saved.expanduser().glob(f"*/{kind}/*.json")) if saved else ():
@@ -199,9 +197,8 @@ def flatten(profiles: Path, kind: str, name: str, saved: Path | None = None) -> 
     """
     Settings of a preset with its parents and templates merged in.
 
-    `name` is a shipped preset, one of the user's in `saved`, or the path of a `.json`
-    file. A preset's own keys win over its `include` templates, which win over
-    `inherits`. Raises `PrinterError` when the preset or one it names is missing.
+    A preset's own keys win over its `include` templates, which win over `inherits`.
+    Raises `PrinterError` when the preset or one it names is missing.
     """
     own = _load(profiles, kind, name, saved)
     merged: dict[str, object] = {}

@@ -130,7 +130,7 @@ class Event:
     """
     layers: object = None
     """
-    How many layers the job has; None, like `layer`, for a job that has not begun to print.
+    How many layers the job has; None when `layer` is.
     """
     percent: object = None
     snapshot: str | None = None
@@ -444,8 +444,7 @@ class Watcher:
                 reason = str(e)
             if stop():
                 break
-            # Once, and again when the reason changes: a printer that is switched off is
-            # tried every half minute for as long as it is off.
+            # Logged once per reason: a printer that is off is retried for as long as it is.
             if reason != self._lost_for:
                 logger.warning("lost the printer: %s", reason)
                 self._lost_for = reason

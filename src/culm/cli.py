@@ -2,9 +2,8 @@
 The `culm` command: status, storage, camera, print jobs and the watcher for a Bambu Lab
 printer on the LAN.
 
-Each command prints lines for a person, or one JSON document with `--json`. The exit
-status is 0 on success, 1 when the printer or a check says no, and 2 for a command line
-that cannot be read. `print` starts a job only with `--user-approved`:
+Each command prints lines for a person, or one JSON document with `--json`; `_EPILOG`
+gives the exit statuses. `print` starts a job only with `--user-approved`:
 epistem/print-approval-each-print.md.
 """
 
@@ -292,9 +291,8 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
     Follow the current job until the printer is idle again or time runs out.
 
     With `--job` the printer counts as done only when it is idle and its job has that
-    name, so a watch that starts before the printer has begun the job waits for it. The
-    name is all it has to go by: when the job before had the same name and the printer
-    has not begun, the watch takes that job's end for this one's.
+    name, so a watch that starts before the job waits for it. An earlier job of the
+    same name is taken for it.
     """
     changes: list[dict[str, object]] = []
     deadline = time.monotonic() + args.minutes * 60
@@ -379,8 +377,8 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
     Follow the printer until interrupted: log its events and notify the user.
     """
     settings = target.watcher
-    # Read here so that a watcher with a certificate file it cannot use ends at once. In
-    # the loop that is one more printer that cannot be reached, tried again for good.
+    # Loaded here so that an unusable certificate file ends the watcher at once. The loop
+    # would retry it forever as a printer that cannot be reached.
     build_tls_context(target.ca_file)
     try:
         topic = read_topic(settings.ntfy_topic_file.expanduser())
@@ -392,7 +390,7 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
             return Result(0, {"sent": True}, ["sent a test notification"])
     except NotifyError as e:
         raise PrinterError(str(e)) from e
-    # The events are logged as they happen, which a long run needs to show.
+    # INFO, so that a long run shows each event as it is logged.
     logging.getLogger("culm").setLevel(min(logging.INFO, logging.getLogger().level))
     if notifier is None:
         logging.getLogger(__name__).warning(
@@ -475,7 +473,8 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
 
 def presets_command(args: argparse.Namespace, config: Config) -> Result:
     """
-    List the presets Bambu Studio ships, optionally only those for one printer preset.
+    List the presets Bambu Studio ships and the ones saved in it, optionally only those
+    for one printer preset.
     """
     profiles, saved = config.slicer.profiles, config.slicer.saved_presets
     names = preset_names(profiles, args.kind, saved)

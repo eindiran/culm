@@ -2,11 +2,10 @@
 Listen to a Bambu printer's report topic and say what it publishes.
 
 Subscribes and, without `--ask`, sends nothing, so the output shows what the printer
-reports by itself. Prints how many messages of each kind arrived, how far apart the
-status reports were, how many fields each had, how many equaled the one before, which
-fields differed from one report to the next, and each change of state, stage, layer or
-print error with the seconds since the start. It prints no other value of the status,
-so the output can be quoted as evidence.
+reports by itself: the count of each kind of message, the timing and size of the status
+reports, which fields differed between them, and each change of state, stage, layer or
+print error. It prints no other value of the status, so the output can be quoted as
+evidence.
 """
 
 from __future__ import annotations

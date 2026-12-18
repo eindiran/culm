@@ -32,9 +32,8 @@ def build_tls_context(ca_file: Path) -> ssl.SSLContext:
     """
     TLS context that verifies the printer's certificate chain against `ca_file`.
 
-    Name checking is off: the certificate names the printer's serial number in its common
-    name, which Python's name check does not match. `read_serial` returns that name for
-    the caller to compare.
+    The certificate's name is not checked: `read_serial` returns it for the caller to
+    compare.
     """
     # ssl.create_default_context() rejects Bambu's CA:
     # epistem/python-context-for-printer-certificate.md

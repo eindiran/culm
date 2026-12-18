@@ -1,9 +1,7 @@
 """
-Read-only status check for a Bambu Lab printer on the LAN.
+The summary of a printer's status, and the `culm-status` command that prints it.
 
-Logs in to the printer's MQTT broker, lets it report its firmware versions and its full
-status, prints a summary, and disconnects. The requests it publishes make the printer
-report and change nothing on it.
+The command asks the printer to report and changes nothing on it.
 """
 
 from __future__ import annotations

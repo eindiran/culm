@@ -2,31 +2,31 @@
 The user's settings for the `culm` command, read from a TOML file.
 
 ```toml
-host = "printer.example"            # the printer's IP address or hostname
+host = "printer.example"   # IP address or hostname
 access_code_file = "~/.config/culm/access_code"
 ca_file = "/path/to/printer.cer"
 
-[limits]                            # no limit applies until a key is set
+[limits]                   # no limit applies until a key is set
 max_print_minutes = 360
 max_filament_grams = 300
 
 [slicer]
-machine = "Bambu Lab H2S 0.4 nozzle"   # printer preset; the others default from it
+machine = "Bambu Lab H2S 0.4 nozzle"   # printer preset; the next three default from it
 process = "0.20mm Standard @BBL H2S"
 filament = "Bambu PLA Basic @BBL H2S"
 bed_type = "Textured PEI Plate"
 studio_app = "/Applications/BambuStudio.app/Contents"
-saved_presets = "~/Library/Application Support/BambuStudio/user"   # the user's own presets
+saved_presets = "~/Library/Application Support/BambuStudio/user"
 
 [watcher]
-data_dir = "~/.local/state/culm/watcher"         # the event log and camera frames
-photo = true                                            # attach the camera frame to a notification
-ntfy_topic_file = "~/.config/culm/ntfy_topic"    # without the file nothing is sent
+data_dir = "~/.local/state/culm/watcher"        # event log and camera frames
+photo = true                                    # attach the camera frame to a notification
+ntfy_topic_file = "~/.config/culm/ntfy_topic"   # without the file nothing is sent
 ntfy_server = "https://ntfy.sh"
 ```
 
-Every key is optional. A key that is not listed here is an error, so that a misspelled
-limit does not pass for a limit that is set.
+Every key is optional. An unknown key is an error, so a misspelled limit is not taken for
+one that is set.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ def load_config(path: Path) -> Config:
     """
     Read the settings at `path`. A missing file gives the defaults.
 
-    Raises `PrinterError` when the file is not valid TOML or a key has the wrong type.
+    Raises `PrinterError` for invalid TOML, an unknown key or a value of the wrong type.
     """
     try:
         with path.open("rb") as source:

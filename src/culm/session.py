@@ -183,7 +183,7 @@ class PrinterSession:
 
     def _publish(self, payload: Mapping[str, object]) -> bool:
         """
-        Publish one request. False when the connection is down, and nothing was sent.
+        Publish one request. False when the connection is down: paho then sends nothing.
         """
         sent = self._client.publish(f"device/{self.serial}/request", json.dumps(payload))
         return sent.rc == mqtt.MQTT_ERR_SUCCESS
@@ -192,11 +192,9 @@ class PrinterSession:
         """
         Publish one request to the printer.
 
-        What the printer sent is handled first, so a connection that came back is
-        subscribed again before the request goes out. Raises `PrinterError` when the
-        connection is down and does not come back in time: paho drops what is published
-        over a connection that is down.
+        Raises `PrinterError` when the connection is down and does not come back in time.
         """
+        # Handles what is queued, so a connection that came back is subscribed again.
         self.wait(lambda: False, 0)
         if self._publish(payload):
             return
@@ -245,8 +243,8 @@ class PrinterSession:
         """
         Ask for a full status report and wait for a report. False when none arrives in time.
 
-        The status keeps what earlier reports said. A report that arrives ahead of the
-        full one may carry only what changed, and the status is whole with it too.
+        The status is merged across reports, so it is whole even when the report that
+        arrives carries only what changed.
         """
         # What is queued came before the request and is no answer to it.
         self.wait(lambda: False, 0)

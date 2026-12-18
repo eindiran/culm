@@ -1,9 +1,8 @@
 """
 One frame from the printer's camera, an RTSP stream over TLS that ffmpeg decodes.
 
-ffmpeg runs with its certificate check off, because it rejects the printer's certificate:
-epistem/snapshot-skips-ffmpeg-certificate-check.md. The caller gets the stream's address
-from a status report, which arrives over a connection that does verify the printer.
+ffmpeg runs with its certificate check off: epistem/snapshot-skips-ffmpeg-certificate-check.md.
+The stream's address comes from a status report, which arrives over a verified connection.
 """
 
 from __future__ import annotations
@@ -59,8 +58,8 @@ def _verify_off(executable: str) -> list[str]:
     """
     The input options that turn off this ffmpeg's certificate check for an RTSP stream.
 
-    None where the RTSP input has no such option: that ffmpeg does not check, and it
-    refuses the option. See epistem/ffmpeg-tls-verify-option-differs.md.
+    Empty for an ffmpeg whose RTSP input does not check and refuses the option:
+    epistem/ffmpeg-tls-verify-option-differs.md.
     """
     try:
         described = subprocess.run(
@@ -103,9 +102,8 @@ class Camera:
             raise PrinterError(f"{self.ffmpeg} is not installed or not on PATH")
         secret = quote(self.access_code, safe="")
         url = f"rtsps://{USERNAME}:{secret}@{self.host}:{stream.port}{stream.path}"
-        # ffmpeg writes beside `output`, and the frame takes its place only once it is
-        # whole. An image that was there before is then neither taken for the new frame
-        # nor lost to a snapshot that fails.
+        # ffmpeg writes beside `output`, which the frame replaces only once it is whole,
+        # so a failed snapshot leaves an earlier image as it was.
         partial = output.with_name(f".{output.stem}.partial{output.suffix}")
         command = [
             executable,

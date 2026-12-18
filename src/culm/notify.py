@@ -1,9 +1,9 @@
 """
 Notifications to the user's phone through an ntfy server.
 
-A notification is one HTTP request to `server/topic`: https://docs.ntfy.sh/publish/. On
-the hosted ntfy.sh anyone who knows the topic can read and write it, so the topic is kept
-in a file like the access code: epistem/watcher-notifies-through-ntfy.md.
+A notification is one HTTP request to `server/topic`: https://docs.ntfy.sh/publish/.
+Anyone who knows a topic on the hosted ntfy.sh can read and write it, so the topic is
+kept in a file: epistem/watcher-notifies-through-ntfy.md.
 """
 
 from __future__ import annotations

@@ -20,8 +20,6 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 FTPS_PORT = 990
-# ftplib reports a control connection that the server closed as EOFError, which is in
-# ftplib.all_errors and is no OSError: https://docs.python.org/3/library/ftplib.html#ftplib.all_errors
 # Time allowed for the server to confirm a stored file.
 UPLOAD_TIMEOUT_S = 120.0
 # ftplib's marker for a timeout argument that was not given.

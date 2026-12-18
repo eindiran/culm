@@ -4,10 +4,8 @@
 #
 # Usage: scripts/deploy-watcher.sh USER@HOST
 #
-# The settings come from this machine's culm config: the printer's address, the access
-# code, Bambu's CA certificates, the ntfy topic and server and the watcher's photo
-# setting. They land in ~/culm-watcher/config on the host; the event log is in
-# ~/culm-watcher/data.
+# The settings come from this machine's culm config and land in ~/culm-watcher/config on
+# the host. The event log is in ~/culm-watcher/data.
 set -Eeuo pipefail
 
 target="${1:?usage: scripts/deploy-watcher.sh USER@HOST}"

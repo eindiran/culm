@@ -61,9 +61,8 @@ PRESETS = {
     },
 }
 
-# Stands in for Bambu Studio: reports success and writes its arguments, the printer and
-# process presets it was given and whether its stdin is a pipe as the sliced file, or
-# reports a failure when the model is bad.stl.
+# Stands in for Bambu Studio. It writes what it was given as the sliced file, and fails
+# for the model bad.stl.
 FAKE_STUDIO = """#!{python}
 import json, os, stat, sys
 from pathlib import Path
