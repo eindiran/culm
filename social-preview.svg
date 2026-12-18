@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img">
+  <title>culm</title>
+  <rect width="1280" height="640" fill="#F3F7E9"/>
+  <g transform="translate(74,65) scale(2.9)">
+    <rect x="58" y="104" width="84" height="70" rx="22" fill="#8CC255"/>
+    <path d="M62 104 Q58 68 100 22 Q142 68 138 104 Q138 108 134 108 L66 108 Q62 108 62 104 Z" fill="#A8D46F"/>
+    <path d="M85 64 Q100 40 115 64 Q100 55 85 64 Z" fill="#8CC255"/>
+    <path d="M140 97 Q172 70 185 86 Q169 109 140 103 Z" fill="#7DB548"/>
+    <rect x="54" y="98" width="92" height="11" rx="5.5" fill="#5E9438"/>
+    <circle cx="86" cy="134" r="4.5" fill="#2F4A1C"/>
+    <circle cx="114" cy="134" r="4.5" fill="#2F4A1C"/>
+    <path d="M92 146 Q100 154 108 146" fill="none" stroke="#2F4A1C" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="75" cy="146" r="5.5" fill="#F4A9A0"/>
+    <circle cx="125" cy="146" r="5.5" fill="#F4A9A0"/>
+  </g>
+  <g font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+    <text x="660" y="380" font-size="170" font-weight="700" fill="#2F4A1C">culm</text>
+  </g>
+</svg>
