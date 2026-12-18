@@ -20,5 +20,4 @@ sessions run. A small always-on watcher on embody follows a job and can notify t
 when no session is open. The user chose this over the Mac alone and over running
 everything on embody.
 
-High: the user picked it on 2026-12-16 from three options. How the watcher notifies the
-user was not decided.
+High: the user picked it on 2026-12-16 from three options.

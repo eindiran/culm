@@ -25,5 +25,4 @@ POST with the text as the body.
 High: sent and read back in this session. The publishing documentation at
 https://docs.ntfy.sh/publish/ lists the Message and Filename headers and shows no
 example that uses both. That page states the limits of ntfy.sh, and gives two different
-attachment limits (15 MB and 2 MB); a camera frame is about 0.4 MB. It also states 250
-messages a day, 4096 bytes a message, and that attachments are kept 3 hours.
+attachment limits (15 MB and 2 MB); a camera frame is about 0.4 MB.

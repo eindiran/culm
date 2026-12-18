@@ -33,10 +33,9 @@ To print a model: slice_model, check_file, snapshot to see the bed, then ask the
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament and the
 build plate and asked whether the bed is clear. Then call wait_job with the job that
-print_file returned, again while its timed_out is true. Without the job, wait_job takes
-an idle printer for done, also one that has not begun the job yet. The same holds when
-the job before had the same name: if print_file's gcode_state is still IDLE, FINISH or
-FAILED, call printer_status until idle is false before wait_job.
+print_file returned, again while its timed_out is true. wait_job goes by the job's name
+alone: if print_file's gcode_state is still IDLE, FINISH or FAILED and the job before
+had the same name, call printer_status until idle is false first.
 
 Every result has ok. It is false when a check found a problem, the printer refused, or a
 job did not end in FINISH; problems, reply or gcode_state say why. printer_status is ok
