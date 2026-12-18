@@ -1,4 +1,6 @@
-# culm
+# [culm](https://en.wikipedia.org/wiki/Culm_(botany))
+
+Bambu, from the stem up.
 
 `culm` drives a [Bambu Lab](https://bambulab.com) printer over the LAN: it slices models
 with [Bambu Studio](https://github.com/bambulab/BambuStudio), checks, starts and follows
