@@ -91,3 +91,5 @@ git ls-files --cached --others --exclude-standard -z | xargs -0 pre-commit run -
 ```
 
 The tests replace the printer's connections and ffmpeg with fakes.
+`scripts/test-on-linux.sh USER@HOST [IMAGE...]` runs them on a Docker host, in the Python
+image the watcher is built from and in each image given, such as `python:3.12-slim`.

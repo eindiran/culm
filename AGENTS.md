@@ -27,6 +27,7 @@ on what it covers.
 - `epistem/h2s-signature-required-flag.md`: The status flag that says an H2S wants signed MQTT commands
 - `epistem/h2s-status-report-layout.md`: Where the H2S status report differs from the documented layout
 - `epistem/job-limits-off-by-default.md`: Per-job limits in the printing tool are off until the user sets them
+- `epistem/linux-commands-run-against-h2s.md`: Which culm commands have run against the H2S from Linux
 - `epistem/mcp-sdk-runs-sync-tools-in-threads.md`: The MCP Python SDK runs a tool that is a plain function in a worker thread
 - `epistem/mcp-server-run-against-h2s.md`: Which tools of culm mcp have run against the H2S
 - `epistem/mcp-wait-cap-under-client-timeout.md`: MCP client tool timeouts against the 300 s wait cap of culm mcp
@@ -41,6 +42,7 @@ on what it covers.
 - `epistem/studio-cli-t65535-error-line.md`: The 'Invalid T command (T65535)' line in a Bambu Studio CLI slice
 - `epistem/studio-cli-takes-merged-custom-presets.md`: Bambu Studio's CLI slices with a custom preset merged with its parent
 - `epistem/studio-preset-file-names.md`: Bambu Studio preset files are not always named after their preset
+- `epistem/tests-run-on-linux.md`: The culm tests on Linux under Python 3.12 and 3.14
 - `epistem/tool-interface-cli-skill-mcp.md`: How agents reach the printing tool: CLI, skill and MCP server
 - `epistem/tool-runs-on-mac-with-embody-watcher.md`: Where the printing tool runs: the Mac, plus a watcher on embody
 - `epistem/tool-slices-models-itself.md`: The first version of the printing tool slices models itself
