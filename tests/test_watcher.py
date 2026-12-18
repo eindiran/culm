@@ -88,7 +88,7 @@ def test_a_job_that_starts_as_running_has_no_layer_until_the_printer_counts_its_
     [started] = tracker.observe(
         report("RUNNING", layer_num=15, total_layer_num=15, mc_percent=0), NOW
     )
-    assert (started.kind, started.layer) == (Kind.JOB_STARTED, None)
+    assert (started.kind, started.layer, started.layers) == (Kind.JOB_STARTED, None, None)
     tracker.observe(report("RUNNING", layer_num=0, total_layer_num=15, mc_percent=0), NOW)
     [paused] = tracker.observe(report("PAUSE", layer_num=0, total_layer_num=15), NOW)
     assert paused.layer == 0
@@ -96,6 +96,17 @@ def test_a_job_that_starts_as_running_has_no_layer_until_the_printer_counts_its_
         report("FINISH", layer_num=15, total_layer_num=15, mc_percent=100), NOW
     )
     assert finished.message == "Layer 15 of 15, 100%."
+
+
+def test_a_job_that_prepares_does_not_show_the_layers_of_the_job_before() -> None:
+    # What an H2S sent when a 150-layer job followed one of 13 layers.
+    tracker = Tracker()
+    tracker.observe(report("FINISH", layer_num=13, total_layer_num=13, mc_percent=100), NOW)
+    [started] = tracker.observe(report("PREPARE", layer_num=13, total_layer_num=13), NOW)
+    assert (started.layer, started.layers, started.message) == (None, None, "State PREPARE.")
+    tracker.observe(report("RUNNING", layer_num=0, total_layer_num=150, mc_percent=0), NOW)
+    [paused] = tracker.observe(report("PAUSE", layer_num=40, total_layer_num=150), NOW)
+    assert (paused.layer, paused.layers) == (40, 150)
 
 
 def test_a_stopped_job_is_one_event_that_carries_its_error() -> None:

@@ -129,6 +129,9 @@ class Event:
     The layer the job is on; None for a job that has not begun to print.
     """
     layers: object = None
+    """
+    How many layers the job has; None, like `layer`, for a job that has not begun to print.
+    """
     percent: object = None
     snapshot: str | None = None
     """
@@ -190,8 +193,8 @@ class Tracker:
     health: frozenset[str] = frozenset()
     lost: bool = False
     _last: Mapping[str, object] = field(default_factory=dict, repr=False)
-    # A job that has just begun still reports the layer the job before it ended on, while
-    # it prepares and in its first report as RUNNING:
+    # A job that has just begun still reports the layer the job before it ended on, and
+    # at times its number of layers, while it prepares and in its first report as RUNNING:
     # epistem/h2s-preparing-reports-last-jobs-layer.md
     _layer_is_this_jobs: bool = field(default=True, repr=False)
     # The layer that the job before ended on, while the new job still reports it.
@@ -256,7 +259,7 @@ class Tracker:
             print_error=self.print_error,
             health=tuple(sorted(self.health)),
             layer=self._last.get("layer_num") if self._layer_is_this_jobs else None,
-            layers=self._last.get("total_layer_num"),
+            layers=self._last.get("total_layer_num") if self._layer_is_this_jobs else None,
             percent=self._last.get("mc_percent"),
         )
 
