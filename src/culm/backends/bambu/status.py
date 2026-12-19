@@ -1,5 +1,5 @@
 """
-The summary of a printer's status, and the `culm-status` command that prints it.
+A Bambu printer's reports as a `Status`, and the `culm-status` command that prints one.
 
 The command asks the printer to report and changes nothing on it.
 """
@@ -13,42 +13,37 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from culm.connection import (
+from culm.backends.bambu.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
-    DEFAULT_TIMEOUT_S,
-    PrinterError,
     read_access_code,
 )
-from culm.session import PrinterSession, PrinterState
+from culm.backends.bambu.session import PrinterSession, PrinterState
+from culm.backends.base import DEFAULT_TIMEOUT_S, JobState, Status, number, whole
+from culm.errors import PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 # The module of a get_version reply that carries the printer's firmware version.
 _FIRMWARE_MODULE = "ota"
-# States in which the printer is not working on a job.
+# The printer's `gcode_state` values. One that is not listed here counts as a job in progress.
+_STATES = {
+    "IDLE": JobState.IDLE,
+    "PREPARE": JobState.PREPARING,
+    "RUNNING": JobState.PRINTING,
+    "PAUSE": JobState.PAUSED,
+    "FINISH": JobState.FINISHED,
+    # Also the state after a stop: epistem/h2s-job-control-commands.md
+    "FAILED": JobState.FAILED,
+}
+# The `gcode_state` values in which the printer is not working on a job.
 IDLE_STATES = frozenset({"IDLE", "FINISH", "FAILED"})
-# The state of a job that the printer has taken and not begun to print.
-_PREPARING = "PREPARE"
 # The id of the external spool in the printer's `vir_slot` list:
 # epistem/h2s-status-report-layout.md
 _EXTERNAL_SPOOL_ID = "255"
-# The fields of the status report that the summary carries, under the printer's names.
-SUMMARY_FIELDS = (
-    "gcode_state",
-    "subtask_name",
-    "mc_percent",
-    "mc_remaining_time",
-    "layer_num",
-    "total_layer_num",
-    "nozzle_temper",
-    "nozzle_target_temper",
-    "bed_temper",
-    "bed_target_temper",
-    "print_error",
-    "hms",
-)
+# The `stg_cur` of a printer that is in no stage of a job. An idle H2S reports -1.
+_NO_STAGE = 255
 
 
 def firmware_module(modules: Sequence[Mapping[str, object]]) -> Mapping[str, object] | None:
@@ -118,97 +113,62 @@ def health_codes(messages: object) -> frozenset[str]:
     return frozenset(codes)
 
 
-def summary(state: PrinterState) -> dict[str, object]:
+def _print_error(status: Mapping[str, object]) -> str | None:
     """
-    What the printer is and what it is doing, for `--json` and the MCP server.
-
-    The fields of `SUMMARY_FIELDS` keep the printer's names and are left out when the
-    printer did not report them: mc_remaining_time is in minutes, hms lists its health
-    messages. `idle` says whether the state is one of `IDLE_STATES`.
+    The report's `print_error` as 8 hex digits, empty for none, None when not reported.
     """
-    firmware = firmware_module(state.modules) or {}
-    status = state.status
-    spool = external_spool(status)
-    return {
-        "model": firmware.get("product_name"),
-        "firmware": firmware.get("sw_ver"),
-        "idle": status.get("gcode_state") in IDLE_STATES,
-        **{key: status[key] for key in SUMMARY_FIELDS if key in status},
-        "external_spool": spool
-        and {"type": spool.get("tray_type"), "color": spool.get("tray_color")},
-    }
-
-
-def layers(status: Mapping[str, object]) -> str | None:
-    """
-    `layer N of M` for the job the status describes, or None when it reports none.
-
-    A job that is preparing has no layer yet, and the printer still reports the one the
-    job before it ended on: epistem/h2s-preparing-reports-last-jobs-layer.md.
-    """
-    if not status.get("total_layer_num") or status.get("gcode_state") == _PREPARING:
+    if "print_error" not in status:
         return None
-    return f"layer {status.get('layer_num')} of {status['total_layer_num']}"
+    error = status["print_error"]
+    return f"{error:08X}" if isinstance(error, int) and error else ""
 
 
-def _number(value: object) -> str:
-    return f"{value:g}" if isinstance(value, int | float) else str(value)
+def _stage(status: Mapping[str, object]) -> str | None:
+    stage = status.get("stg_cur")
+    return f"stage {stage}" if isinstance(stage, int) and 0 <= stage < _NO_STAGE else None
 
 
-def _job_line(status: Mapping[str, object], *, idle: bool) -> str | None:
-    name = status.get("subtask_name")
-    if not name:
-        return None
-    parts = [str(name)]
-    if status.get("mc_percent") is not None:
-        parts.append(f"{_number(status['mc_percent'])}%")
-    if layer := layers(status):
-        parts.append(layer)
-    if not idle and status.get("mc_remaining_time") is not None:
-        parts.append(f"{_number(status['mc_remaining_time'])} min left")
-    return f"{'last job' if idle else 'job'}: {', '.join(parts)}"
-
-
-def _heater(status: Mapping[str, object], key: str, label: str) -> str | None:
-    if status.get(key) is None:
-        return None
-    target = status.get(key.replace("_temper", "_target_temper"))
-    toward = f" of {_number(target)}" if target else ""
-    return f"{label} {_number(status[key])}{toward} C"
-
-
-def summarize(state: PrinterState) -> list[str]:
+def status_of(state: PrinterState) -> Status:
     """
-    The summary as lines for a person. A value the printer did not report gets no line.
+    What the printer's reports amount to, in the terms every backend uses.
+
+    `percent`, `minutes_left` and the layers are the report's `mc_percent`,
+    `mc_remaining_time`, `layer_num` and `total_layer_num`.
     """
     status = state.status
     firmware = firmware_module(state.modules) or {}
     gcode_state = status.get("gcode_state")
-    idle = gcode_state in IDLE_STATES
+    name = status.get("subtask_name")
+    model = firmware.get("product_name")
     spool = external_spool(status)
-    error = status.get("print_error")
-    codes = sorted(health_codes(status.get("hms")))
-    heaters = [
-        line
-        for line in (
-            _heater(status, "nozzle_temper", "nozzle"),
-            _heater(status, "bed_temper", "bed"),
-        )
-        if line
-    ]
-    lines = [
-        f"{firmware.get('product_name') or 'printer'}, "
-        f"firmware {firmware_version(state.modules) or 'not reported'}",
-        f"state: {gcode_state or 'not reported'}{' (idle)' if idle else ''}",
-        _job_line(status, idle=idle),
-        ", ".join(heaters) or None,
-        spool and f"external spool: {spool.get('tray_type') or 'no filament set'}",
-        status.get("wifi_signal") and f"wifi: {status['wifi_signal']}",
-        f"print error: {error:08X}" if isinstance(error, int) and error else None,
-        f"health messages: {', '.join(codes)}" if codes else None,
+    notes = [
+        f"external spool: {spool.get('tray_type') or 'no filament set'}" if spool else None,
+        f"wifi: {status['wifi_signal']}" if status.get("wifi_signal") else None,
         *_ams_lines(status),
     ]
-    return [str(line) for line in lines if line]
+    return Status(
+        state=_STATES.get(gcode_state, JobState.BUSY) if isinstance(gcode_state, str) else None,
+        printer_state=gcode_state if isinstance(gcode_state, str) else None,
+        job=name if isinstance(name, str) and name else None,
+        percent=number(status.get("mc_percent")),
+        minutes_left=number(status.get("mc_remaining_time")),
+        layer=whole(status.get("layer_num")),
+        layers=whole(status.get("total_layer_num")),
+        stage=_stage(status),
+        nozzle_c=number(status.get("nozzle_temper")),
+        nozzle_target_c=number(status.get("nozzle_target_temper")),
+        bed_c=number(status.get("bed_temper")),
+        bed_target_c=number(status.get("bed_target_temper")),
+        print_error=_print_error(status),
+        health=health_codes(status["hms"]) if "hms" in status else None,
+        model=model if isinstance(model, str) else None,
+        firmware=firmware_version(state.modules),
+        extras={
+            "external_spool": spool
+            and {"type": spool.get("tray_type"), "color": spool.get("tray_color")}
+        },
+        notes=tuple(note for note in notes if note),
+    )
 
 
 def as_document(serial: str, state: PrinterState) -> dict[str, object]:
@@ -279,7 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.json:
         print(json.dumps(as_document(serial, state), indent=2, sort_keys=True))
     else:
-        print("\n".join([f"serial: {serial}", *summarize(state)]))
+        print("\n".join([f"serial: {serial}", *status_of(state).lines()]))
     return 0
 
 

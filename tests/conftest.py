@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from culm.session import PrinterState
+from culm.backends.bambu.session import PrinterState
 
 H2S_SETTINGS = {
     "printer_model": "Bambu Lab H2S",

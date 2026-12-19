@@ -20,7 +20,7 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
-from culm.connection import (
+from culm.backends.bambu.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
     MQTT_PORT,
@@ -31,7 +31,7 @@ from culm.connection import (
 )
 
 TIMEOUT_S = 15.0
-# The request for a full status report, as culm.session sends it.
+# The request for a full status report, as culm.backends.bambu.session sends it.
 PUSH_ALL = {"pushing": {"sequence_id": "0", "command": "pushall", "version": 1, "push_target": 1}}
 # The fields whose changes are printed with their values.
 FOLLOWED = ("gcode_state", "stg_cur", "layer_num", "print_error")

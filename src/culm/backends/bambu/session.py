@@ -19,14 +19,14 @@ from typing import TYPE_CHECKING, Self
 
 import paho.mqtt.client as mqtt
 
-from culm.connection import (
-    DEFAULT_TIMEOUT_S,
+from culm.backends.bambu.connection import (
     MQTT_PORT,
     USERNAME,
-    PrinterError,
     build_tls_context,
     read_serial,
 )
+from culm.backends.base import DEFAULT_TIMEOUT_S
+from culm.errors import PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

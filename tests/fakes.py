@@ -1,14 +1,17 @@
 """
-Stand-ins for the printer's connections that record what a command did with them.
+Stand-ins for a Bambu printer's connections that record what a command did with them, and
+a printer that hands them out.
 """
 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Self
 
-from culm.camera import Stream
-from culm.job import Limits
-from culm.session import PrinterState
+from culm.backends.bambu.camera import Stream
+from culm.backends.bambu.printer import BambuPrinter
+from culm.backends.bambu.session import PrinterState
+from culm.backends.base import Limits
+from culm.watcher import Settings
 
 
 @dataclass
@@ -82,18 +85,39 @@ class FakeCamera:
         return 1234
 
 
+@dataclass(frozen=True)
+class FakeBambu(BambuPrinter):
+    """
+    A Bambu printer whose connections are the fakes of `target`.
+    """
+
+    target: "FakeTarget | None" = None
+
+    def session(self) -> FakeSession:  # ty: ignore[incompatible-method-override]
+        assert self.target is not None
+        return self.target.fake_session
+
+    def storage(self) -> FakeStorage:  # ty: ignore[incompatible-method-override]
+        assert self.target is not None
+        return self.target.fake_storage
+
+    def camera(self) -> FakeCamera:  # ty: ignore[incompatible-method-override]
+        assert self.target is not None
+        return self.target.fake_camera
+
+
 @dataclass
 class FakeTarget:
+    """
+    What a command gets in place of `cli.Target`: a `FakeBambu` and the settings.
+    """
+
     fake_session: FakeSession
     fake_storage: FakeStorage = field(default_factory=FakeStorage)
     fake_camera: FakeCamera = field(default_factory=FakeCamera)
     limits: Limits = field(default_factory=Limits)
+    watcher: Settings = field(default_factory=Settings)
 
-    def session(self) -> FakeSession:
-        return self.fake_session
-
-    def storage(self) -> FakeStorage:
-        return self.fake_storage
-
-    def camera(self) -> FakeCamera:
-        return self.fake_camera
+    @property
+    def printer(self) -> FakeBambu:
+        return FakeBambu(name="fake", host="printer.test", target=self)

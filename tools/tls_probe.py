@@ -13,7 +13,7 @@ import ssl
 import sys
 from pathlib import Path
 
-from culm.connection import DEFAULT_CA_FILE, MQTT_PORT, common_name
+from culm.backends.bambu.connection import DEFAULT_CA_FILE, MQTT_PORT, common_name
 
 TIMEOUT_S = 8.0
 

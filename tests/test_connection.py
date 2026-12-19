@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from culm import connection
+from culm.backends.bambu import connection
 
 
 def test_common_name_reads_the_subject() -> None:

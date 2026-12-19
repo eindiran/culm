@@ -10,10 +10,12 @@ from pathlib import Path
 import pytest
 
 from culm import cli
-from culm.camera import Stream
-from culm.connection import PrinterError
+from culm.backends.bambu.camera import Stream
+from culm.backends.bambu.printer import BambuPrinter
+from culm.backends.bambu.session import PrinterState
+from culm.backends.klipper.moonraker import Moonraker
+from culm.errors import PrinterError
 from culm.notify import Ntfy
-from culm.session import PrinterState
 from culm.watcher import Event, EventLog, Kind
 from fakes import FakeSession, FakeTarget
 
@@ -79,7 +81,8 @@ def test_an_accepted_start_says_when_the_printer_has_not_begun_yet(
 ) -> None:
     target = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS"}))
     result = cli.start(_args(sliced_file(), approved=True), target)  # ty: ignore[invalid-argument-type]
-    assert (result.code, result.document["gcode_state"]) == (0, "FINISH")
+    assert (result.code, result.document["printer_state"]) == (0, "FINISH")
+    assert result.document["state"] == "finished"
     assert result.lines[-1] == ("started: result=SUCCESS, and it has not left the state FINISH yet")
     begun = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS"}, becomes="PREPARE"))
     result = cli.start(_args(sliced_file(), approved=True), begun)  # ty: ignore[invalid-argument-type]
@@ -107,7 +110,7 @@ def test_a_start_without_a_reply_goes_by_whether_the_printer_left_idle(
     target = FakeTarget(FakeSession(idle_h2s, None, becomes=becomes))
     result = cli.start(_args(sliced_file(), approved=True), target)  # ty: ignore[invalid-argument-type]
     assert (result.code, result.document["started"]) == (0 if started else 1, started)
-    assert result.document["gcode_state"] == (becomes or "FINISH")
+    assert result.document["printer_state"] == (becomes or "FINISH")
     assert "the printer did not reply" in result.lines[-1]
     assert result.lines[-1].startswith("started" if started else "not started")
 
@@ -125,13 +128,13 @@ def test_watch_follows_a_job_to_its_end_and_lists_each_change(idle_h2s: PrinterS
     ]
     result = _watch(FakeSession(idle_h2s, None, reports=reports))
     assert (result.code, result.lines) == (0, ["the job ended in FINISH"])
-    assert (result.document["gcode_state"], result.document["timed_out"]) == ("FINISH", False)
+    assert (result.document["printer_state"], result.document["timed_out"]) == ("FINISH", False)
     changes = result.document["changes"]
     assert isinstance(changes, list)
-    assert [(change["gcode_state"], change["layer_num"]) for change in changes] == [
-        ("RUNNING", 1),
-        ("RUNNING", 2),
-        ("FINISH", 2),
+    assert [(change["state"], change["layer"]) for change in changes] == [
+        ("printing", 1),
+        ("printing", 2),
+        ("finished", 2),
     ]
 
 
@@ -156,11 +159,11 @@ def test_watch_waits_for_a_named_job_that_the_printer_has_not_begun(
     result = _watch(FakeSession(idle_h2s, None, reports=reports), job="cube")
     changes = result.document["changes"]
     assert isinstance(changes, list)
-    assert [change["gcode_state"] for change in changes] == [
-        "FINISH",
-        "PREPARE",
-        "RUNNING",
-        "FINISH",
+    assert [change["state"] for change in changes] == [
+        "finished",
+        "preparing",
+        "printing",
+        "finished",
     ]
     assert (result.code, result.document["timed_out"]) == (0, False)
 
@@ -315,9 +318,15 @@ def test_a_test_notification_needs_a_topic_and_no_certificate_file(tmp_path: Pat
         cli.run(["watcher", "--test-notification", f"--config={config}"])
 
 
-def test_the_secrets_stay_out_of_what_a_log_line_would_print_of_the_objects() -> None:
-    target = cli.Target("printer.test", "12345678", Path("ca.cer"), 15.0, cli.Limits())
-    shown = repr((target, target.camera(), Ntfy("topic-Zm9vYmFy")))
+def test_the_secrets_stay_out_of_what_a_log_line_would_print_of_the_objects(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
+    printer = BambuPrinter("main", "printer.test", access_code_file=tmp_path / "access_code")
+    moonraker = Moonraker("klipper.test", api_key="a2V5LW9mLW1vb25yYWtlcg")
+    shown = repr((cli.Target(printer), printer.camera(), Ntfy("topic-Zm9vYmFy"), moonraker))
     assert "printer.test" in shown
+    assert "klipper.test" in shown
     assert "12345678" not in shown
     assert "Zm9vYmFy" not in shown
+    assert "a2V5LW9mLW1vb25yYWtlcg" not in shown

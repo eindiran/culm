@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from culm import job as job_module
-from culm.connection import PrinterError
-from culm.job import Limits, job_problems, printer_problems, project_file_request, read_job
-from culm.session import PrinterState
+from culm.backends.bambu import job as job_module
+from culm.backends.bambu.job import job_problems, printer_problems, project_file_request, read_job
+from culm.backends.bambu.session import PrinterState
+from culm.backends.base import Limits
+from culm.errors import PrinterError
 
 
 def test_read_job_takes_settings_and_plate_information(sliced_file: Callable[..., Path]) -> None:

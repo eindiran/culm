@@ -5,36 +5,46 @@
 # Usage: scripts/deploy-watcher.sh USER@HOST
 #
 # The settings come from this machine's culm config and land in ~/culm-watcher/config on
-# the host. The event log is in ~/culm-watcher/data.
+# the host. The event log is in ~/culm-watcher/data. The watcher follows the printer that
+# a command acts on by default, which has to be a Bambu printer.
 set -Eeuo pipefail
 
 target="${1:?usage: scripts/deploy-watcher.sh USER@HOST}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# The printer's address, the files to copy and the photo setting, one per line.
+# The printer's backend and address, the files to copy and the photo setting, one per line.
 settings=()
 while IFS= read -r line; do
     settings+=("${line}")
 done < <(
     "${repo}/.venv/bin/python" - <<'PYTHON'
+from culm.backends.bambu.connection import DEFAULT_ACCESS_CODE_FILE, DEFAULT_CA_FILE
 from culm.config import DEFAULT_CONFIG_FILE, load_config
 
 config = load_config(DEFAULT_CONFIG_FILE.expanduser())
-print(config.host or "")
-print(config.access_code_file.expanduser())
-print(config.ca_file.expanduser())
+printer = config.entry()
+print(printer.backend)
+print(printer.host or "")
+print(printer.options.get("access_code_file", DEFAULT_ACCESS_CODE_FILE).expanduser())
+print(printer.options.get("ca_file", DEFAULT_CA_FILE).expanduser())
 print(config.watcher.ntfy_topic_file.expanduser())
 print("true" if config.watcher.photo else "false")
 print(config.watcher.ntfy_server)
 PYTHON
 )
-printer_host="${settings[0]}"
-access_code_file="${settings[1]}"
-ca_file="${settings[2]}"
-topic_file="${settings[3]}"
-photo="${settings[4]}"
-ntfy_server="${settings[5]}"
+backend="${settings[0]:-}"
+printer_host="${settings[1]:-}"
+access_code_file="${settings[2]:-}"
+ca_file="${settings[3]:-}"
+topic_file="${settings[4]:-}"
+photo="${settings[5]:-}"
+ntfy_server="${settings[6]:-}"
 
+if [[ "${backend}" != bambu ]]; then
+    echo "deploy-watcher: the default printer of the culm config is not a Bambu printer" \
+        "(backend: ${backend:-not read}): this script deploys no other watcher yet" >&2
+    exit 1
+fi
 if [[ -z "${printer_host}" ]]; then
     echo "deploy-watcher: no printer address: set host in the culm config" >&2
     exit 1

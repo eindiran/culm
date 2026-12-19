@@ -16,15 +16,15 @@ import ssl
 import sys
 from pathlib import Path
 
-from culm.connection import (
+from culm.backends.bambu.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
     USERNAME,
-    PrinterError,
     build_tls_context,
     read_access_code,
 )
-from culm.storage import FTPS_PORT, ImplicitFTPS
+from culm.backends.bambu.storage import FTPS_PORT, ImplicitFTPS
+from culm.errors import PrinterError
 
 TIMEOUT_S = 10.0
 # Directories that clients for other Bambu models read or write.

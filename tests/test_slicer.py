@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from culm.connection import PrinterError
-from culm.slicer import SlicerSettings, flatten, preset_names, resolve, slice_model
+from culm.backends.bambu.slicer import SlicerSettings, flatten, preset_names, resolve, slice_model
+from culm.errors import PrinterError
 
 PRESETS = {
     "machine/base.json": {

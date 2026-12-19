@@ -18,7 +18,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from culm.slicer import flatten
+from culm.backends.bambu.slicer import flatten
 
 STUDIO_APP = Path("/Applications/BambuStudio.app/Contents")
 TIMEOUT_S = 180

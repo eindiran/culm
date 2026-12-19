@@ -3,9 +3,9 @@ The watcher: follows the printer from an always-on machine, logs what each job d
 notifies the user (`culm watcher`).
 
 It sends the printer nothing but requests for its status. `Tracker` turns successive
-status reports into events, `EventLog` keeps them as JSON lines with a camera frame for
-the ones that end or interrupt a job, and `Watcher` runs the loop: it keeps one session
-open, asks for a report when the printer has been quiet, and reconnects when the printer
+statuses into events, `EventLog` keeps them as JSON lines with a camera frame for the
+ones that end or interrupt a job, and `Watcher` runs the loop: it keeps one link open,
+asks for the status when the printer has been quiet, and connects again when the printer
 stops answering.
 """
 
@@ -20,25 +20,21 @@ import time
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
-from culm.camera import stream_of
-from culm.connection import PrinterError
+from culm.backends.base import IDLE_STATES, JobState
+from culm.errors import PrinterError
 from culm.notify import NotifyError
-from culm.status import IDLE_STATES, health_codes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
 
-    from culm.camera import Camera
+    from culm.backends.base import Link, Printer, Status
     from culm.notify import Notifier
-    from culm.session import PrinterSession
 
 logger = logging.getLogger(__name__)
 
-_PAUSED = "PAUSE"
-_PREPARING = "PREPARE"
-_PRINTING = frozenset({"RUNNING", _PAUSED})
+_PRINTING = frozenset({JobState.PRINTING, JobState.PAUSED})
 # Seconds between attempts to reach a printer that stopped answering.
 _RETRY_S = 30.0
 # Longest the loop waits for the printer before it looks at `stop`, in seconds. An event
@@ -66,9 +62,10 @@ class Kind(enum.StrEnum):
     JOB_PAUSED = "job_paused"
     JOB_RESUMED = "job_resumed"
     JOB_FINISHED = "job_finished"
-    # The printer reports FAILED for a failed job and for one that was stopped:
+    # A Bambu printer reports a job that was stopped as failed:
     # epistem/h2s-job-control-commands.md
     JOB_FAILED = "job_failed"
+    JOB_CANCELLED = "job_cancelled"
     # A print error or a health message that came with no change of state.
     ATTENTION = "attention"
     # The same, soon after the job failed or paused: the reason for it.
@@ -83,6 +80,7 @@ _TITLES = {
     Kind.JOB_RESUMED: "Print resumed",
     Kind.JOB_FINISHED: "Print finished",
     Kind.JOB_FAILED: "Print stopped or failed",
+    Kind.JOB_CANCELLED: "Print cancelled",
     Kind.ATTENTION: "Printer needs attention",
     Kind.JOB_ERROR: "Print error",
     Kind.PRINTER_LOST: "Printer stopped answering",
@@ -93,13 +91,15 @@ NOTIFIES = frozenset(
         Kind.JOB_PAUSED,
         Kind.JOB_FINISHED,
         Kind.JOB_FAILED,
+        Kind.JOB_CANCELLED,
         Kind.ATTENTION,
         Kind.JOB_ERROR,
         Kind.PRINTER_LOST,
         Kind.PRINTER_BACK,
     }
 )
-WANTS_SNAPSHOT = frozenset({Kind.JOB_PAUSED, Kind.JOB_FINISHED, Kind.JOB_FAILED})
+_ENDS_OR_INTERRUPTS = frozenset({Kind.JOB_PAUSED, Kind.JOB_FAILED, Kind.JOB_CANCELLED})
+WANTS_SNAPSHOT = _ENDS_OR_INTERRUPTS | {Kind.JOB_FINISHED}
 _URGENT = frozenset({Kind.JOB_PAUSED, Kind.JOB_FAILED, Kind.ATTENTION, Kind.PRINTER_LOST})
 
 
@@ -116,26 +116,33 @@ class Event:
     """
     state: str | None
     """
-    The printer's `gcode_state` when it happened.
+    The `JobState` of the printer when it happened.
     """
     job: str | None
-    print_error: int = 0
+    print_error: str = ""
+    """
+    The job's error in the printer's terms.
+    """
     health: tuple[str, ...] = ()
     """
-    Codes of the printer's health messages, 16 hex digits each.
+    The printer's health messages, one code or line each.
     """
-    layer: object = None
+    layer: int | None = None
     """
     The layer the job is on; None for a job that has not begun to print.
     """
-    layers: object = None
+    layers: int | None = None
     """
     How many layers the job has; None when `layer` is.
     """
-    percent: object = None
+    percent: float | None = None
     snapshot: str | None = None
     """
     File name of the camera frame under the log's `snapshots` directory, if one was saved.
+    """
+    printer: str | None = None
+    """
+    The config's name for the printer.
     """
 
     @property
@@ -152,27 +159,31 @@ class Event:
         """
         parts = []
         if self.layers and self.layer is not None:
-            parts.append(f"Layer {self.layer} of {self.layers}, {self.percent}%.")
+            done = "" if self.percent is None else f", {self.percent:g}%"
+            parts.append(f"Layer {self.layer} of {self.layers}{done}.")
         if self.print_error:
-            parts.append(f"Print error {self.print_error:08X}.")
+            parts.append(f"Print error {self.print_error}.")
         if self.health:
             parts.append(f"Health messages: {', '.join(self.health)}.")
         return " ".join(parts) or f"State {self.state}."
 
 
-def _transition(old: str, new: str) -> Kind | None:
+_ENDINGS = {JobState.FINISHED: Kind.JOB_FINISHED, JobState.CANCELLED: Kind.JOB_CANCELLED}
+
+
+def _transition(old: JobState, new: JobState) -> Kind | None:
     """
-    The event for a change of `gcode_state`, if it is one the watcher records.
+    The event for a change of state, if it is one the watcher records.
     """
     was_idle, is_idle = old in IDLE_STATES, new in IDLE_STATES
     kind = None
     if new == old:
         pass
-    elif new == _PAUSED:
+    elif new is JobState.PAUSED:
         kind = Kind.JOB_PAUSED
     elif is_idle and not was_idle:
-        kind = Kind.JOB_FINISHED if new == "FINISH" else Kind.JOB_FAILED
-    elif old == _PAUSED and not is_idle:
+        kind = _ENDINGS.get(new, Kind.JOB_FAILED)
+    elif old is JobState.PAUSED and not is_idle:
         kind = Kind.JOB_RESUMED
     elif was_idle and not is_idle:
         kind = Kind.JOB_STARTED
@@ -182,63 +193,76 @@ def _transition(old: str, new: str) -> Kind | None:
 @dataclass
 class Tracker:
     """
-    Turns successive status reports into events.
+    Turns successive statuses into events.
 
-    The first report sets the baseline and gives no event, so a watcher that starts during
+    The first status sets the baseline and gives no event, so a watcher that starts during
     a job or next to a finished one reports nothing about it.
     """
 
-    state: str | None = None
-    print_error: int = 0
+    state: JobState | None = None
+    print_error: str = ""
     health: frozenset[str] = frozenset()
     lost: bool = False
-    _last: Mapping[str, object] = field(default_factory=dict, repr=False)
+    _last: Status | None = field(default=None, repr=False)
     # A job that has just begun still reports the layer the job before it ended on, and
-    # at times its number of layers, while it prepares and in its first report as RUNNING:
+    # at times its number of layers, while it prepares and in its first report as printing:
     # epistem/h2s-preparing-reports-last-jobs-layer.md
     _layer_is_this_jobs: bool = field(default=True, repr=False)
     # The layer that the job before ended on, while the new job still reports it.
-    _layer_before: object = field(default=None, repr=False)
-    # When the last job_failed or job_paused was raised, until the state changes again.
+    _layer_before: int | None = field(default=None, repr=False)
+    # When the last event of `_ENDS_OR_INTERRUPTS` was raised, until the state changes again.
     _reported_at: datetime | None = field(default=None, repr=False)
 
-    def observe(self, status: Mapping[str, object], now: datetime) -> list[Event]:
+    def observe(self, status: Status, now: datetime) -> list[Event]:
         """
-        The events that the printer's latest status report amounts to.
+        The events that the printer's latest status amounts to.
+
+        A status without a job state changes none: it can only bring trouble.
         """
-        state = status.get("gcode_state")
-        if not isinstance(state, str):
-            return []
-        # An H2S sends its status whole: epistem/h2s-publishes-status-every-second.md.
-        # Should a report leave a field out, it says nothing about that field.
-        error = status.get("print_error", self.print_error)
-        error = error if isinstance(error, int) else 0
-        health = health_codes(status["hms"]) if "hms" in status else self.health
-        kinds = []
-        if self.lost:
-            kinds.append(Kind.PRINTER_BACK)
+        # A status that leaves the error or the health out says nothing about it. An H2S
+        # sends its status whole: epistem/h2s-publishes-status-every-second.md.
+        error = self.print_error if status.print_error is None else status.print_error
+        health = self.health if status.health is None else status.health
+        state = status.state
+        if state is None:
+            if self.state is None:
+                return []
+            kinds = self._trouble(None, error, health, now)
+            self.print_error, self.health = error, health
+            return [self._event(kind, now) for kind in kinds]
+        kinds = [Kind.PRINTER_BACK] if self.lost else []
         if self.state is not None:
-            if change := _transition(self.state, state):
+            change = _transition(self.state, state)
+            if change:
                 kinds.append(change)
-                reported = change in (Kind.JOB_FAILED, Kind.JOB_PAUSED)
-                self._reported_at = now if reported else None
-            trouble = (error and error != self.print_error) or health - self.health
-            # The event of a job that fails or pauses carries the trouble that comes in
-            # the same report. Trouble in a report soon after is that job's error, and
-            # no second urgent event.
-            follows = self._reported_at is not None and now - self._reported_at <= _FOLLOWS
-            if trouble and change not in (Kind.JOB_FAILED, Kind.JOB_PAUSED):
-                kinds.append(Kind.JOB_ERROR if follows else Kind.ATTENTION)
+                self._reported_at = now if change in _ENDS_OR_INTERRUPTS else None
+            kinds.extend(self._trouble(change, error, health, now))
         if Kind.JOB_STARTED in kinds:
             self._layer_is_this_jobs = False
-            self._layer_before = self._last.get("layer_num")
-        elif state == _PREPARING:
+            self._layer_before = self._last.layer if self._last else None
+        elif state is JobState.PREPARING:
             self._layer_is_this_jobs = False
-        elif state in _PRINTING and status.get("layer_num") != self._layer_before:
+        elif state in _PRINTING and status.layer != self._layer_before:
             self._layer_is_this_jobs = True
         self.state, self.print_error, self.health, self.lost = state, error, health, False
-        self._last = dict(status)
+        self._last = status
         return [self._event(kind, now) for kind in kinds]
+
+    def _trouble(
+        self, change: Kind | None, error: str, health: frozenset[str], now: datetime
+    ) -> list[Kind]:
+        """
+        The event for an error or a health message that the status before did not have.
+
+        The event of a job that ends or pauses carries the trouble that comes in the same
+        status. Trouble in a status soon after is that job's error, and no second urgent
+        event.
+        """
+        new = (error and error != self.print_error) or health - self.health
+        if not new or change in _ENDS_OR_INTERRUPTS:
+            return []
+        follows = self._reported_at is not None and now - self._reported_at <= _FOLLOWS
+        return [Kind.JOB_ERROR if follows else Kind.ATTENTION]
 
     def silent(self, now: datetime) -> list[Event]:
         """
@@ -250,17 +274,17 @@ class Tracker:
         return [self._event(Kind.PRINTER_LOST, now)]
 
     def _event(self, kind: Kind, now: datetime) -> Event:
-        job = self._last.get("subtask_name")
+        last, own_layer = self._last, self._layer_is_this_jobs
         return Event(
             kind=kind,
             time=now.astimezone(UTC).isoformat(timespec="seconds"),
             state=self.state,
-            job=job if isinstance(job, str) and job else None,
+            job=last.job if last else None,
             print_error=self.print_error,
             health=tuple(sorted(self.health)),
-            layer=self._last.get("layer_num") if self._layer_is_this_jobs else None,
-            layers=self._last.get("total_layer_num") if self._layer_is_this_jobs else None,
-            percent=self._last.get("mc_percent"),
+            layer=last.layer if last and own_layer else None,
+            layers=last.layers if last and own_layer else None,
+            percent=last.percent if last else None,
         )
 
 
@@ -389,29 +413,11 @@ class Settings:
     """
 
 
-class Target(Protocol):
+def _watched(status: Status) -> tuple[object, ...]:
     """
-    The printer's connections that the watcher uses.
+    The part of a status whose change can be an event.
     """
-
-    def session(self) -> PrinterSession:
-        """
-        Open an MQTT session with the printer.
-        """
-        ...
-
-    def camera(self) -> Camera:
-        """
-        The printer's camera.
-        """
-        ...
-
-
-def _watched(status: Mapping[str, object]) -> tuple[object, ...]:
-    """
-    The part of a status report whose change can be an event.
-    """
-    return status.get("gcode_state"), status.get("print_error"), health_codes(status.get("hms"))
+    return status.state, status.print_error, status.health
 
 
 @dataclass
@@ -420,7 +426,7 @@ class Watcher:
     Follows one printer: logs its events, saves camera frames and notifies.
     """
 
-    target: Target
+    printer: Printer
     log: EventLog
     notifier: Notifier | None
     settings: Settings = field(default_factory=Settings)
@@ -451,7 +457,7 @@ class Watcher:
             if self._silent_since is None:
                 self._silent_since = self.clock()
             if self.clock() - self._silent_since >= self.settings.lost_after_s:
-                self._handle(self.tracker.silent(datetime.now(UTC)), {})
+                self._handle(self.tracker.silent(datetime.now(UTC)), None)
             retry_at = self.clock() + _RETRY_S
             while self.clock() < retry_at and not stop():
                 self._beat()
@@ -471,37 +477,37 @@ class Watcher:
 
     def _follow(self, stop: Callable[[], bool]) -> None:
         """
-        Follow the printer over one session. Returns when it stops answering.
+        Follow the printer over one link. Returns when it stops answering.
         """
-        with self.target.session() as session:
-            status = session.wait_for_state().status
-            # A printer that sends its firmware list and no status is not back yet.
-            if "gcode_state" in status:
+        with self.printer.link() as link:
+            # A printer that answers without a job state is not back yet.
+            if link.status.state is not None:
                 if self._lost_for is not None:
                     logger.info("the printer answers again")
                 self._lost_for = None
             while not stop():
                 self._silent_since = None
-                self._handle(self.tracker.observe(status, datetime.now(UTC)), status)
+                status = link.status
+                self._handle(self.tracker.observe(status, datetime.now(UTC)), link)
                 seen = _watched(status)
-                idle = status.get("gcode_state") in IDLE_STATES
-                quiet_s = self.settings.idle_poll_s if idle else self.settings.busy_poll_s
+                quiet_s = self.settings.idle_poll_s if status.idle else self.settings.busy_poll_s
                 ask_at = self.clock() + quiet_s
                 changed = False
                 while not changed and self.clock() < ask_at and not stop():
                     self._beat()
-                    changed = session.wait(lambda seen=seen: _watched(status) != seen, _TICK_S)
-                # The reports of an idle printer equal each other, so nothing changes.
+                    changed = link.wait(lambda seen=seen: _watched(link.status) != seen, _TICK_S)
+                # The statuses of an idle printer equal each other, so nothing changes.
                 # One that is asked for shows that the printer is still there.
-                if not changed and not stop() and not session.refresh():
+                if not changed and not stop() and not link.refresh():
                     return
 
-    def _handle(self, events: list[Event], status: Mapping[str, object]) -> None:
+    def _handle(self, events: list[Event], link: Link | None) -> None:
         for event in events:
-            image = self._snapshot(event, status) if event.kind in WANTS_SNAPSHOT else None
+            image = self._snapshot(event, link) if event.kind in WANTS_SNAPSHOT else None
             logger.info("%s", event.title)
+            logged = replace(event, printer=self.printer.name, snapshot=image and image.name)
             try:
-                self.log.append(replace(event, snapshot=image.name) if image else event)
+                self.log.append(logged)
             except OSError as e:
                 # A disk that is full must not cost the notification too.
                 logger.error("cannot write %s to %s: %s", event.kind, self.log.file, e)
@@ -530,12 +536,14 @@ class Watcher:
             else:
                 return
 
-    def _snapshot(self, event: Event, status: Mapping[str, object]) -> Path | None:
+    def _snapshot(self, event: Event, link: Link | None) -> Path | None:
+        if link is None:
+            return None
         try:
             path = self.log.snapshot_path(event)
-            self.target.camera().snapshot(stream_of(status), path)
+            link.snapshot(path)
             self.log.prune()
-        except (PrinterError, OSError) as e:
+        except (PrinterError, NotImplementedError, OSError) as e:
             logger.warning("no camera frame for %s: %s", event.kind, e)
             return None
         return path

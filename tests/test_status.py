@@ -2,8 +2,8 @@
 Tests for the status summary.
 """
 
-from culm import status
-from culm.session import PrinterState
+from culm.backends.bambu import status
+from culm.backends.bambu.session import PrinterState
 
 
 def test_firmware_version_is_the_ota_module() -> None:
@@ -45,14 +45,14 @@ def test_the_lines_for_a_person_give_the_job_the_heaters_and_any_trouble() -> No
             },
         },
     )
-    assert status.summarize(state) == [
+    assert status.status_of(state).lines() == [
         "Bambu Lab H2S, firmware 01.02.00.00",
         "state: RUNNING",
         "job: cube, 42%, layer 3 of 10, 12 min left",
         "nozzle 219.5 of 220 C, bed 65 C",
-        "external spool: PLA",
         "print error: 0300400C",
         "health messages: 0300010000010001",
+        "external spool: PLA",
         "AMS 0 slot 0: PLA #FFFFFFFF",
         "AMS 0 slot 1: empty",
     ]
@@ -62,29 +62,42 @@ def test_an_idle_printer_shows_its_last_job_and_no_line_for_what_it_did_not_repo
     state = PrinterState(
         status={"gcode_state": "FINISH", "subtask_name": "cube", "mc_percent": 100, "hms": []}
     )
-    assert status.summarize(state) == [
+    assert status.status_of(state).lines() == [
         "printer, firmware not reported",
         "state: FINISH (idle)",
         "last job: cube, 100%",
     ]
-    assert status.summarize(PrinterState()) == [
+    assert status.status_of(PrinterState()).lines() == [
         "printer, firmware not reported",
         "state: not reported",
     ]
 
 
-def test_the_summary_keeps_the_printers_names_and_adds_model_idle_and_spool(
+def test_the_summary_gives_the_state_in_both_terms_and_adds_the_spool(
     idle_h2s: PrinterState,
 ) -> None:
-    assert status.summary(idle_h2s) == {
+    idle_h2s.status.update(subtask_name="cube", mc_percent=100, print_error=0x0300400C)
+    summary = status.status_of(idle_h2s).summary()
+    given = {key: value for key, value in summary.items() if value is not None}
+    assert given == {
         "model": "Bambu Lab H2S",
         "firmware": "01.02.00.00",
+        "state": "finished",
+        "printer_state": "FINISH",
         "idle": True,
-        "gcode_state": "FINISH",
-        "hms": [],
+        "job": "cube",
+        "percent": 100,
+        "print_error": "0300400C",
+        "health": [],
         "external_spool": {"type": "PLA", "color": "161616FF"},
     }
-    assert status.summary(PrinterState())["external_spool"] is None
+    nothing = status.status_of(PrinterState()).summary()
+    assert (nothing["state"], nothing["idle"], nothing["external_spool"]) == (None, False, None)
+
+
+def test_a_state_this_version_does_not_know_counts_as_a_job_in_progress() -> None:
+    unknown = status.status_of(PrinterState(status={"gcode_state": "SLICING"}))
+    assert (unknown.state, unknown.printer_state, unknown.idle) == ("busy", "SLICING", False)
 
 
 def test_a_job_that_is_preparing_shows_no_layer() -> None:
@@ -97,7 +110,8 @@ def test_a_job_that_is_preparing_shows_no_layer() -> None:
         "layer_num": 100,
         "total_layer_num": 15,
     }
-    assert status.summarize(PrinterState(status=dict(preparing)))[2] == (
+    assert status.status_of(PrinterState(status=dict(preparing))).lines()[2] == (
         "job: watcher-test, 0%, 9 min left"
     )
-    assert status.layers({**preparing, "gcode_state": "RUNNING", "layer_num": 1}) == "layer 1 of 15"
+    printing = PrinterState(status={**preparing, "gcode_state": "RUNNING", "layer_num": 1})
+    assert status.status_of(printing).layer_text == "layer 1 of 15"

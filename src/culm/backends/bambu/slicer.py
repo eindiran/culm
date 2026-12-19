@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from culm.connection import PrinterError
+from culm.errors import PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
