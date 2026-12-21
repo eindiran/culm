@@ -17,6 +17,8 @@ on what it covers.
 - `epistem/h2s-ftps-root-empty-without-usb.md`: What the H2S file server shows with no USB drive inserted
 - `epistem/h2s-ftps-upload-with-usb-drive.md`: Uploading to the H2S file server with a USB drive inserted
 - `epistem/h2s-job-control-commands.md`: An H2S carries out pause, resume and stop sent over MQTT
+- `epistem/h2s-lan-only-and-developer-mode.md`: Bambu H2S: what LAN Only mode and Developer Mode change
+- `epistem/h2s-open-tcp-ports.md`: TCP ports the H2S answers on from the LAN
 - `epistem/h2s-preparing-reports-last-jobs-layer.md`: The layer_num and layer count an H2S reports when a new job begins
 - `epistem/h2s-prints-command-line-slice.md`: An H2S prints a file sliced by culm slice
 - `epistem/h2s-project-file-request.md`: Starting a print on an H2S over MQTT with project_file
