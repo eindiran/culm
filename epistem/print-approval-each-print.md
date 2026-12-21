@@ -12,7 +12,7 @@ who = "the user"
 where = "Claude Code session in culm, 2026-12-16, asked which approval model the first version should use"
 quote = "Ask me each print"
 observed = "2026-12-16"
-expires = "2027-01-15"
+expires = "2027-12-16"
 +++
 
 Every print an agent starts on the H2S needs the user's approval in the session first.

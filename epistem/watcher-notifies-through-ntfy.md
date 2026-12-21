@@ -12,7 +12,7 @@ who = "the user"
 where = "Claude Code session in culm, 2026-12-16, asked whether the watcher should notify through ntfy.sh after the design draft listed four options"
 quote = "Yes, ntfy.sh"
 observed = "2026-12-16"
-expires = "2027-01-15"
+expires = "2027-12-16"
 
 [[stem]]
 provenance = "record"

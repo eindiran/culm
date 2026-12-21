@@ -12,7 +12,7 @@ who = "the user"
 where = "Claude Code session in culm, 2026-12-16, design questions for the first version of the printing tool"
 quote = "Off until I set them (Recommended)"
 observed = "2026-12-16"
-expires = "2027-01-15"
+expires = "2027-12-16"
 +++
 
 The printing tool has config keys for a maximum print time and a maximum filament weight

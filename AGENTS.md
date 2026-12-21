@@ -32,7 +32,7 @@ on what it covers.
 - `epistem/linux-commands-run-against-h2s.md`: Which culm commands have run against the H2S from Linux
 - `epistem/mcp-sdk-runs-sync-tools-in-threads.md`: The MCP Python SDK runs a tool that is a plain function in a worker thread
 - `epistem/mcp-server-run-against-h2s.md`: Which tools of culm mcp have run against the H2S
-- `epistem/mcp-wait-cap-under-client-timeout.md`: MCP client tool timeouts against the 300 s wait cap of culm mcp
+- `epistem/mcp-wait-cap-under-client-timeout.md`: Claude Code's MCP tool timeouts against the 300 s wait cap of culm mcp
 - `epistem/ntfy-file-and-text-in-one-request.md`: ntfy.sh takes a file and its text in one request
 - `epistem/paho-name-match-uses-dialed-host.md`: paho-mqtt matches a certificate only against the host it dials
 - `epistem/print-approval-each-print.md`: An agent asks the user before every print it starts

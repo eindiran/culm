@@ -11,8 +11,8 @@ output = '''
 Bambu Support For PA/PET @base -> filament/Bambu Support For PA PET @base.json
 Bambu Support For PA/PET @BBL A1 -> filament/Bambu Support For PA PET @BBL A1.json
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "command"

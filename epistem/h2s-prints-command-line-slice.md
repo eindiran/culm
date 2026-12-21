@@ -13,7 +13,7 @@ output = '''
 {"gcode_state":"FINISH","print_type":"local","subtask_name":"cube20","mc_percent":100,"layer_num":100,"total_layer_num":100,"print_error":0}
 '''
 observed = "2026-12-16"
-expires = "2027-01-15"
+expires = "2031-12-16"
 
 [[stem]]
 provenance = "measurement"

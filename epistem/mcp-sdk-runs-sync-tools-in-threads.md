@@ -10,8 +10,8 @@ run = 'grep -n "anyio.to_thread.run_sync" .venv/lib/python3.15/site-packages/mcp
 output = '''
 164:        return await anyio.to_thread.run_sync(functools.partial(fn, **kwargs))
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "command"
@@ -20,8 +20,8 @@ output = '''
 Name: mcp
 Version: 2.3.0
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 +++
 
 MCPServer in mcp 2.3.0 calls a tool function that is not a coroutine function through

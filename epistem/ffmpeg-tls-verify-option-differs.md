@@ -2,7 +2,7 @@
 id = "ffmpeg-tls-verify-option-differs"
 topic = "ffmpeg's certificate option for an RTSP input differs between versions"
 confidence = "high"
-assessed = "2026-12-17"
+assessed = "2026-12-21"
 judged = "63c1eec3d81e66fa"
 recheck = "Run the stem commands: on this machine, and with WATCHER_HOST set to the Docker host that runs culm-watcher."
 
@@ -24,8 +24,8 @@ output = '''
 ffmpeg version 9.0.2
   -tls_verify        <boolean>    ED......... Verify the peer certificate (default true)
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "record"

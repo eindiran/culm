@@ -12,7 +12,7 @@ who = "the user"
 where = "Claude Code session in culm, 2026-12-16, design questions for the first version of the printing tool"
 quote = "CLI, skill and MCP"
 observed = "2026-12-16"
-expires = "2027-01-15"
+expires = "2027-12-16"
 +++
 
 Agents reach the printing tool through a culm command-line tool with JSON output, a

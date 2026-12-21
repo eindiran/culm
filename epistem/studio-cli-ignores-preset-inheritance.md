@@ -11,8 +11,8 @@ output = '''
 shipped presets: exit 0, Success. printer start G-code: absent, filament_density: 0, curr_bed_type: Cool Plate, slice_info: <metadata key="printer_model_id" value=""/>
 flattened presets: exit 0, Success. printer start G-code: present, filament_density: 1.26, curr_bed_type: Cool Plate, slice_info: <metadata key="printer_model_id" value=""/>
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "command"
@@ -20,8 +20,8 @@ run = "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio --help | head -1
 output = '''
 BambuStudio-02.09.01.70:
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "measurement"

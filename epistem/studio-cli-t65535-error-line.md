@@ -10,8 +10,8 @@ run = "grep -o 'pull back filament to AMS\\\\nM620 S65535\\\\nT65535' \"/Applica
 output = '''
 pull back filament to AMS\nM620 S65535\nT65535
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 +++
 
 For every H2S slice, the command line of Bambu Studio 02.09.01.70 logs the error line

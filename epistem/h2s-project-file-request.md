@@ -2,7 +2,7 @@
 id = "h2s-project-file-request"
 topic = "Starting a print on an H2S over MQTT with project_file"
 confidence = "high"
-assessed = "2026-12-17"
+assessed = "2026-12-21"
 judged = "97a9c56ce708516d"
 recheck = "With a sliced .gcode.3mf in the root of the printer's USB drive and the bed clear, run tools/print_probe.py <host> start <file name>. It starts a real print; its second line is the printer's reply."
 
@@ -19,8 +19,8 @@ url = "https://github.com/greghesp/ha-bambulab/blob/80ddbea24057086c0fb99382e1e2
 provenance = "post"
 url = "https://github.com/greghesp/ha-bambulab/issues/1512#issuecomment-3293096705"
 quote = "ftp:/// works fine for H2S!"
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "document"
@@ -64,7 +64,7 @@ output = '''
 {"gcode_state":"FINISH","print_type":"local","subtask_name":"bambu-tools-cube","mc_percent":100,"layer_num":142,"total_layer_num":142,"print_error":0}
 '''
 observed = "2026-12-16"
-expires = "2027-01-15"
+expires = "2031-12-16"
 +++
 
 An H2S on firmware 01.02.00.00, in Developer Mode with a USB drive inserted, starts a

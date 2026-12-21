@@ -10,8 +10,8 @@ run = '.venv/bin/python tools/slice_probe.py | grep "^flattened"'
 output = '''
 flattened presets: exit 0, Success. printer start G-code: present, filament_density: 1.26, curr_bed_type: Cool Plate, slice_info: <metadata key="printer_model_id" value=""/>
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "command"
@@ -19,8 +19,8 @@ run = "jq -c '{default_bed_type, model_id}' \"/Applications/BambuStudio.app/Cont
 output = '''
 {"default_bed_type":"Textured PEI Plate","model_id":"O1S"}
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 
 [[stem]]
 provenance = "record"

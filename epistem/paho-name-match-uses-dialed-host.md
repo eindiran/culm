@@ -12,8 +12,8 @@ Version: 2.2.0
             self._tls_insecure = not context.check_hostname
                 server_hostname=self._host,
 '''
-observed = "2026-12-16"
-expires = "2027-01-15"
+observed = "2026-12-21"
+expires = "2027-01-20"
 +++
 
 paho-mqtt 2.2.0 passes the host given to connect() as server_hostname and has no option
