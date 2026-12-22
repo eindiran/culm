@@ -22,6 +22,7 @@ from culm.backends.bambu.session import PrinterSession, PrinterState
 from culm.backends.base import DEFAULT_TIMEOUT_S, JobState, Status, number, whole
 from culm.errors import PrinterError
 from culm.filament import Filament
+from culm.text import write_utf8
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -306,6 +307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     Run the check. Returns 0 when the printer reported, 1 on any failure.
     """
     args = _parse_args(argv)
+    write_utf8()
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
         format="%(levelname)s: %(message)s",

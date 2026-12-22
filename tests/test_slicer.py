@@ -4,7 +4,6 @@ Tests for preset merging and for running the slicer, with Bambu Studio replaced 
 
 import json
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +12,7 @@ from culm import presets
 from culm.backends.bambu.slicer import StudioSlicer
 from culm.errors import PrinterError
 from culm.presets import PresetChoice, Presets
+from fakes import fake_program, program_file
 
 PRESETS = {
     "machine/base.json": {
@@ -65,20 +65,20 @@ PRESETS = {
 
 # Stands in for Bambu Studio. It writes what it was given as the sliced file, and fails
 # for the model bad.stl.
-FAKE_STUDIO = """#!{python}
+FAKE_STUDIO = """
 import json, os, stat, sys
 from pathlib import Path
 args = sys.argv[1:]
 outdir = Path(args[args.index("--outputdir") + 1])
 machine, process = map(Path, args[args.index("--load-settings") + 1].split(";"))
 if args[-1].endswith("bad.stl"):
-    result = {{"return_code": -100, "error_string": "The model has no volume."}}
+    result = {"return_code": -100, "error_string": "The model has no volume."}
 else:
-    result = {{"return_code": 0, "sliced_plates": [{{"warning_message": "thin walls"}}]}}
+    result = {"return_code": 0, "sliced_plates": [{"warning_message": "thin walls"}]}
     shares_stdin = stat.S_ISFIFO(os.fstat(0).st_mode)
-    given = {{"machine": machine, "process": process}}
-    presets = {{kind: json.loads(path.read_text()) for kind, path in given.items()}}
-    sliced = {{"args": args, **presets, "pipe": shares_stdin}}
+    given = {"machine": machine, "process": process}
+    presets = {kind: json.loads(path.read_text()) for kind, path in given.items()}
+    sliced = {"args": args, **presets, "pipe": shares_stdin}
     (outdir / args[args.index("--export-3mf") + 1]).write_text(json.dumps(sliced))
 (outdir / "result.json").write_text(json.dumps(result))
 """
@@ -87,10 +87,10 @@ else:
 @pytest.fixture
 def studio_app(tmp_path: Path) -> Path:
     """
-    A directory laid out like Bambu Studio's app bundle, with a few presets.
+    A directory that holds a fake Bambu Studio and a few presets.
     """
-    app = tmp_path / "Studio.app" / "Contents"
-    profiles = app / "Resources" / "profiles" / "BBL"
+    app = tmp_path / "Studio.app"
+    profiles = app / "profiles" / "BBL"
     index: dict[str, list[dict[str, object]]] = {}
     for name, preset in PRESETS.items():
         path = profiles / name
@@ -99,10 +99,7 @@ def studio_app(tmp_path: Path) -> Path:
         kind = "machine_model" if "default_bed_type" in preset else name.split("/")[0]
         index.setdefault(f"{kind}_list", []).append({"name": preset["name"], "sub_path": name})
     profiles.with_suffix(".json").write_text(json.dumps(index), encoding="utf-8")
-    executable = app / "MacOS" / "BambuStudio"
-    executable.parent.mkdir()
-    executable.write_text(FAKE_STUDIO.format(python=sys.executable), encoding="utf-8")
-    executable.chmod(0o755)
+    fake_program(app / "studio", FAKE_STUDIO)
     return app
 
 
@@ -112,8 +109,12 @@ def settings_for(
     """
     The fake Bambu Studio with the user's saved presets beside it.
     """
-    choice = PresetChoice(filament=filament, **chosen)
-    return StudioSlicer(studio_app, studio_app.parent.parent / "saved", choice)
+    return StudioSlicer(
+        program_file(studio_app / "studio"),
+        studio_app / "profiles",
+        studio_app.parent / "saved",
+        PresetChoice(filament=filament, **chosen),
+    )
 
 
 def resolve(slicer: StudioSlicer) -> Presets:
@@ -126,7 +127,7 @@ def saved(studio_app: Path) -> Path:
     The directory of presets saved in Bambu Studio, with one process preset in an
     account's directory, as Bambu Studio writes it.
     """
-    directory = studio_app.parent.parent / "saved"
+    directory = studio_app.parent / "saved"
     preset = directory / "1234" / "process" / "Standard thick.json"
     preset.parent.mkdir(parents=True)
     thick = {"name": "Standard thick", "from": "User", "inherits": "Standard", "wall_loops": "4"}

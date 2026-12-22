@@ -123,6 +123,8 @@ def test_an_answer_that_is_not_http_is_an_error_that_leaves_the_topic_out(server
 
 def test_a_server_that_cannot_be_reached_is_an_error(server: Recorder) -> None:
     closed = server.url
+    # Windows raises in a serve_forever whose socket is closed under it.
+    server.shutdown()
     server.server_close()
     with pytest.raises(NotifyError, match="cannot reach the ntfy server"):
         Ntfy(TOPIC, closed, timeout_s=2.0).send("Print finished", "done")

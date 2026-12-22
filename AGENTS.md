@@ -10,6 +10,7 @@ on what it covers.
 
 - `epistem/ams-generations-report-alike.md`: How an AMS and an AMS 2 Pro differ in a Bambu printer's reports
 - `epistem/bambu-studio-gcode-header-lines.md`: Print time and filament weight in the header of a Bambu Studio G-code
+- `epistem/bambu-studio-install-layout-on-windows.md`: Where Bambu Studio is installed on Windows
 - `epistem/ffmpeg-rejects-printer-certificate.md`: ffmpeg rejects a Bambu printer's certificate, also with Bambu's CA file
 - `epistem/ffmpeg-tls-verify-option-differs.md`: ffmpeg's certificate option for an RTSP input differs between versions
 - `epistem/filament-never-assumed.md`: culm assumes no filament material for a slice or a print
@@ -44,11 +45,13 @@ on what it covers.
 - `epistem/ntfy-file-and-text-in-one-request.md`: ntfy.sh takes a file and its text in one request
 - `epistem/orcaslicer-app-packs-its-presets.md`: OrcaSlicer 2.5.4 ships its presets as packed .opc files
 - `epistem/orcaslicer-cli-slice-for-klipper.md`: What OrcaSlicer's command line does in a slice for a Klipper printer
+- `epistem/orcaslicer-install-layout-on-windows.md`: Where OrcaSlicer is installed on Windows
 - `epistem/paho-name-match-uses-dialed-host.md`: paho-mqtt matches a certificate only against the host it dials
 - `epistem/print-approval-each-print.md`: An agent asks the user before every print it starts
 - `epistem/printer-backend-chosen-per-printer.md`: Each printer in the config names its backend
 - `epistem/printer-certificate-name-unmatched.md`: A Bambu printer's certificate name and Python's name check
 - `epistem/python-context-for-printer-certificate.md`: Python TLS context that verifies a Bambu printer's certificate
+- `epistem/slicers-have-no-console-on-windows.md`: Bambu Studio and OrcaSlicer on Windows are built without a console
 - `epistem/snapshot-skips-ffmpeg-certificate-check.md`: culm snapshot runs ffmpeg without its certificate check
 - `epistem/studio-cli-ignores-preset-inheritance.md`: Bambu Studio's CLI does not resolve inherits or include in a preset
 - `epistem/studio-cli-slice-defaults.md`: Bed type and printer model id in a Bambu Studio CLI slice for the H2S

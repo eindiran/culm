@@ -17,7 +17,7 @@ from culm.backends.klipper.moonraker import Moonraker
 from culm.errors import PrinterError
 from culm.notify import Ntfy
 from culm.watcher import Event, EventLog, Kind
-from fakes import FakeSession, FakeTarget
+from fakes import FakeSession, FakeTarget, toml_string
 
 EXIT_USAGE = 2
 EXIT_INTERRUPTED = 130
@@ -296,7 +296,9 @@ def test_a_command_without_the_printer_takes_the_printers_options_unlisted(
 
 def test_events_prints_the_end_of_the_watchers_log(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
-    config.write_text(f'[watcher]\ndata_dir = "{tmp_path / "watcher"}"\n', encoding="utf-8")
+    config.write_text(
+        f"[watcher]\ndata_dir = {toml_string(tmp_path / 'watcher')}\n", encoding="utf-8"
+    )
     assert cli.run(["events", f"--config={config}"]).lines == [
         f"no events in {tmp_path / 'watcher' / 'events.jsonl'}"
     ]
@@ -311,9 +313,9 @@ def test_a_test_notification_needs_a_topic_and_no_certificate_file(tmp_path: Pat
     (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
     config = tmp_path / "config.toml"
     config.write_text(
-        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
-        f'ca_file = "{tmp_path / "absent.cer"}"\n'
-        f'[watcher]\nntfy_topic_file = "{tmp_path / "ntfy_topic"}"\n',
+        f'host = "printer.test"\naccess_code_file = {toml_string(tmp_path / "access_code")}\n'
+        f"ca_file = {toml_string(tmp_path / 'absent.cer')}\n"
+        f"[watcher]\nntfy_topic_file = {toml_string(tmp_path / 'ntfy_topic')}\n",
         encoding="utf-8",
     )
     with pytest.raises(PrinterError, match="no ntfy topic"):

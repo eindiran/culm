@@ -3,13 +3,13 @@ Tests for reading the stream's address and taking a snapshot, with ffmpeg replac
 """
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
 from culm.backends.bambu.camera import Camera, Stream, stream_of
 from culm.errors import PrinterError
+from fakes import fake_program
 
 # An access code with characters that mean something in a URL.
 CODE = "p@ss/w:rd"
@@ -17,7 +17,7 @@ STREAM = Stream(322, "/streaming/live/1")
 
 # Stands in for ffmpeg. The name of the directory it is in is its mode, and it leaves its
 # arguments in args.json beside itself.
-FAKE_FFMPEG = """#!{python}
+FAKE_FFMPEG = """
 import json, sys, time
 from pathlib import Path
 args = sys.argv[1:]
@@ -26,7 +26,7 @@ if "-h" in args:
     sys.exit(print("" if mode == "old" else "  -tls_verify  <boolean>  Verify the peer"))
 url = args[args.index("-i") + 1]
 if mode == "fails":
-    sys.exit(f"[rtsp] {{url}}: Server returned 401 Unauthorized")
+    sys.exit(f"[rtsp] {url}: Server returned 401 Unauthorized")
 if mode == "hangs":
     time.sleep(30)
 Path(__file__).with_name("args.json").write_text(json.dumps(args))
@@ -44,11 +44,7 @@ def fake_ffmpeg(tmp_path: Path, request: pytest.FixtureRequest) -> str:
     """
     Path of a fake ffmpeg that behaves as the test's `mode` parameter says.
     """
-    executable = tmp_path / getattr(request, "param", "works") / "ffmpeg"
-    executable.parent.mkdir()
-    executable.write_text(FAKE_FFMPEG.format(python=sys.executable), encoding="utf-8")
-    executable.chmod(0o755)
-    return str(executable)
+    return str(fake_program(tmp_path / getattr(request, "param", "works") / "ffmpeg", FAKE_FFMPEG))
 
 
 def _arguments(fake_ffmpeg: str) -> list[str]:

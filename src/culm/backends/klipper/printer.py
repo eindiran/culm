@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import quote, urljoin
 
+from culm import apps
 from culm.backends.base import (
     Job,
     JobState,
@@ -521,9 +522,10 @@ class KlipperPrinter(Printer):
         OrcaSlicer with this printer's presets, or those of `chosen`.
         """
         own = PresetChoice(self.machine, self.process, self.filament, self.bed_type)
+        layout, app = apps.orca(), settings.orca_app.expanduser()
         return OrcaSlicer(
-            settings.orca_app,
-            settings.orca_profiles,
+            app / layout.executable,
+            settings.orca_profiles or app / layout.resources / "profiles",
             settings.orca_saved_presets,
             dataclasses.replace(own, **chosen),
         )

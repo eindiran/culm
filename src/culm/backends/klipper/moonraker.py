@@ -21,6 +21,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from culm.backends.base import DEFAULT_TIMEOUT_S
 from culm.errors import PrinterError
+from culm.text import SETTINGS_ENCODING
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -54,9 +55,11 @@ def read_api_key(path: Path) -> str:
     Moonraker's API key from `path`, without surrounding whitespace.
     """
     try:
-        key = path.read_text(encoding="utf-8").strip()
+        key = path.read_text(encoding=SETTINGS_ENCODING).strip()
     except FileNotFoundError as e:
         raise PrinterError(f"no API key file at {path}") from e
+    except UnicodeError as e:
+        raise PrinterError(f"{path} is not UTF-8 text") from e
     except OSError as e:
         raise PrinterError(f"cannot read {path}: {e}") from e
     if not key or not key.isascii() or not key.isprintable():

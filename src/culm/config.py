@@ -27,7 +27,7 @@ bed_type = "Textured PEI Plate"
 max_print_minutes = 360
 max_filament_grams = 300
 
-[slicer]                    # the presets here are for a Bambu printer
+[slicer]                    # the presets here are for a Bambu printer; the paths are macOS's
 machine = "Bambu Lab H2S 0.4 nozzle"   # printer preset
 process = "0.20mm Standard @BBL H2S"   # default: the printer preset's
 filament = "Bambu PLA Basic @BBL H2S"  # for a slice that names none
@@ -49,7 +49,8 @@ A printer's table needs `backend` and `host`. Every other key is optional. `host
 `access_code_file` and `ca_file` at the top level are the short form of a Bambu printer
 named `main`. Without `default_printer` a command acts on `main`, and without `main` on
 the only printer. An unknown key is an error, so a misspelled limit is not taken for one
-that is set.
+that is set. The paths of `[slicer]` and `ca_file` default to where this platform puts
+the slicers: `culm.apps`.
 
 `add_printer` adds a table to the file: `culm add-printer` runs it.
 """
@@ -71,6 +72,7 @@ from culm.backends.bambu.printer import BambuPrinter
 from culm.backends.base import Limits
 from culm.errors import PrinterError
 from culm.presets import PresetChoice, SlicerSettings
+from culm.text import SETTINGS_ENCODING
 from culm.watcher import Settings as WatcherSettings
 
 if TYPE_CHECKING:
@@ -320,10 +322,12 @@ def _read(path: Path) -> str:
     The text of the file at `path`, empty when there is none.
     """
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding=SETTINGS_ENCODING)
     except FileNotFoundError:
         return ""
-    except (OSError, UnicodeDecodeError) as e:
+    except UnicodeError as e:
+        raise PrinterError(f"{path} is not UTF-8 text") from e
+    except OSError as e:
         raise PrinterError(f"cannot read {path}: {e}") from e
 
 

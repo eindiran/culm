@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
+from culm import apps
 from culm.backends.bambu.camera import Camera, stream_of
 from culm.backends.bambu.connection import (
     DEFAULT_ACCESS_CODE_FILE,
@@ -211,7 +212,13 @@ class BambuPrinter(Printer):
         Bambu Studio with the presets of the config's `[slicer]` table, or of `chosen`.
         """
         choice = dataclasses.replace(settings.choice, **chosen)
-        return StudioSlicer(settings.studio_app, settings.saved_presets, choice)
+        layout, app = apps.studio(), settings.studio_app.expanduser()
+        return StudioSlicer(
+            app / layout.executable,
+            app / layout.resources / "profiles",
+            settings.saved_presets,
+            choice,
+        )
 
     def _access_code(self) -> str:
         return read_access_code(self.access_code_file.expanduser())

@@ -4,7 +4,6 @@ loop with the printer replaced by a script of reports.
 """
 
 import argparse
-import os
 import signal
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,7 +22,7 @@ from culm.backends.base import JobState, Status
 from culm.errors import PrinterError
 from culm.notify import NotifyError
 from culm.watcher import Event, EventLog, Kind, Settings, Tracker, Watcher
-from fakes import FakeCamera
+from fakes import FakeCamera, toml_string
 
 NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 STOP_ERROR = 0x0300400C
@@ -440,31 +439,45 @@ def test_a_printer_that_stays_away_during_a_job_is_reported(tmp_path: Path) -> N
     assert notifier.sent == [("Printer stopped answering: cube", "Layer 3 of 10, 30%.", 4, None)]
 
 
+# The signals that ask a watcher to stop. Only Windows has SIGBREAK.
+STOP_SIGNALS = {
+    name: getattr(signal, name) for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)
+}
+
+
 @dataclass
 class SignalingCamera(FakeCamera):
     """
-    A camera during whose snapshot the process is asked to stop, as `docker stop` asks.
+    A camera during whose snapshot the process gets `stop`, as from `docker stop`.
     """
 
+    stop: int = signal.SIGTERM
+
     def snapshot(self, stream: Stream, output: Path) -> int:
-        os.kill(os.getpid(), signal.SIGTERM)
+        # os.kill() would end the process on Windows, whatever the signal's handler.
+        signal.raise_signal(self.stop)
         return super().snapshot(stream, output)
 
 
-def test_a_watcher_asked_to_stop_finishes_the_event_it_is_handling(tmp_path: Path) -> None:
+@pytest.mark.parametrize("stop", STOP_SIGNALS.values(), ids=STOP_SIGNALS)
+def test_a_watcher_asked_to_stop_finishes_the_event_it_is_handling(
+    stop: int, tmp_path: Path
+) -> None:
     target = scripted(
-        [report("RUNNING"), report("FAILED")], fake_camera=SignalingCamera(frame=b"frame")
+        [report("RUNNING"), report("FAILED")],
+        fake_camera=SignalingCamera(frame=b"frame", stop=stop),
     )
     command_target = cli.Target(
         target, watcher=Settings(data_dir=tmp_path, ntfy_topic_file=tmp_path / "no-topic")
     )
-    before = signal.getsignal(signal.SIGTERM)
+    before = {each: signal.getsignal(each) for each in STOP_SIGNALS.values()}
     try:
         result = cli.watcher_command(
             argparse.Namespace(test_notification=False, minutes=None), command_target
         )
     finally:
-        signal.signal(signal.SIGTERM, before)
+        for each, handler in before.items():
+            signal.signal(each, handler)
     [event] = EventLog(tmp_path).read()
     assert (event["kind"], event["snapshot"] is not None) == ("job_failed", True)
     assert result.document["events"] == [event]
@@ -476,9 +489,10 @@ def test_a_watcher_that_saw_nothing_says_so_and_not_that_its_log_is_empty(tmp_pa
     (tmp_path / "ca.cer").write_text("", encoding="utf-8")
     config = tmp_path / "config.toml"
     config.write_text(
-        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
-        f'ca_file = "{tmp_path / "ca.cer"}"\n[watcher]\ndata_dir = "{tmp_path}"\n'
-        f'ntfy_topic_file = "{tmp_path / "no-topic"}"\n',
+        f'host = "printer.test"\naccess_code_file = {toml_string(tmp_path / "access_code")}\n'
+        f"ca_file = {toml_string(tmp_path / 'ca.cer')}\n"
+        f"[watcher]\ndata_dir = {toml_string(tmp_path)}\n"
+        f"ntfy_topic_file = {toml_string(tmp_path / 'no-topic')}\n",
         encoding="utf-8",
     )
     EventLog(tmp_path).append(
@@ -494,8 +508,9 @@ def test_a_watcher_with_a_certificate_file_it_cannot_read_does_not_start(tmp_pat
     (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
     config = tmp_path / "config.toml"
     config.write_text(
-        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
-        f'ca_file = "{tmp_path / "absent.cer"}"\n[watcher]\ndata_dir = "{tmp_path}"\n',
+        f'host = "printer.test"\naccess_code_file = {toml_string(tmp_path / "access_code")}\n'
+        f"ca_file = {toml_string(tmp_path / 'absent.cer')}\n"
+        f"[watcher]\ndata_dir = {toml_string(tmp_path)}\n",
         encoding="utf-8",
     )
     with pytest.raises(PrinterError, match="cannot load CA certificates"):
