@@ -9,8 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from culm.backends.bambu.slicer import SlicerSettings, flatten, preset_names, resolve, slice_model
+from culm import presets
+from culm.backends.bambu.slicer import StudioSlicer
 from culm.errors import PrinterError
+from culm.presets import PresetChoice, Presets
 
 PRESETS = {
     "machine/base.json": {
@@ -104,11 +106,15 @@ def studio_app(tmp_path: Path) -> Path:
     return app
 
 
-def settings_for(studio_app: Path, **chosen: str) -> SlicerSettings:
+def settings_for(studio_app: Path, **chosen: str) -> StudioSlicer:
     """
-    Settings for the fake Bambu Studio, with the user's saved presets beside it.
+    The fake Bambu Studio with the user's saved presets beside it.
     """
-    return SlicerSettings(studio_app, saved_presets=studio_app.parent.parent / "saved", **chosen)
+    return StudioSlicer(studio_app, studio_app.parent.parent / "saved", PresetChoice(**chosen))
+
+
+def resolve(slicer: StudioSlicer) -> Presets:
+    return presets.resolve(slicer.library(), slicer.choice)
 
 
 @pytest.fixture
@@ -127,7 +133,7 @@ def saved(studio_app: Path) -> Path:
 
 
 def test_flatten_prefers_own_keys_then_templates_then_parents(studio_app: Path) -> None:
-    merged = flatten(settings_for(studio_app).profiles, "machine", "Printer 0.4")
+    merged = settings_for(studio_app).library().flatten("machine", "Printer 0.4")
     assert merged["machine_start_gcode"] == "; printer start"
     assert merged["machine_end_gcode"] == "; own end"
     assert merged["nozzle_diameter"] == ["0.4"]
@@ -138,15 +144,15 @@ def test_flatten_prefers_own_keys_then_templates_then_parents(studio_app: Path) 
 
 
 def test_preset_names_lists_only_selectable_presets(studio_app: Path) -> None:
-    assert preset_names(settings_for(studio_app).profiles, "machine") == ["Printer 0.4"]
+    assert settings_for(studio_app).library().names("machine") == ["Printer 0.4"]
 
 
 def test_a_preset_is_found_by_its_name_when_its_file_is_named_otherwise(studio_app: Path) -> None:
-    profiles = settings_for(studio_app).profiles
-    assert preset_names(profiles, "filament") == ["PLA Basic", "Support PA/PET"]
-    assert flatten(profiles, "filament", "Support PA/PET")["filament_type"] == "PA"
+    library = settings_for(studio_app).library()
+    assert library.names("filament") == ["PLA Basic", "Support PA/PET"]
+    assert library.flatten("filament", "Support PA/PET")["filament_type"] == "PA"
     with pytest.raises(PrinterError, match="no filament preset named 'Support PA PET'"):
-        flatten(profiles, "filament", "Support PA PET")
+        library.flatten("filament", "Support PA PET")
 
 
 def test_resolve_takes_defaults_from_the_printer_preset(studio_app: Path) -> None:
@@ -172,7 +178,7 @@ def test_slice_model_passes_merged_presets_and_the_build_plate(
     model.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
     output = tmp_path / "cube.gcode.3mf"
     settings = settings_for(studio_app, machine="Printer 0.4", bed_type="Cool Plate")
-    report = slice_model(model, output, settings)
+    report = settings.slice(model, output)
     assert report.warnings == ("thin walls",)
     sliced = json.loads(output.read_text("utf-8"))
     assert sliced["machine"]["machine_start_gcode"] == "; printer start"
@@ -193,7 +199,7 @@ def test_bambu_studio_does_not_share_the_stdin_of_the_process_that_runs_it(
     saved = os.dup(0)
     os.dup2(read_end, 0)
     try:
-        slice_model(model, output, settings_for(studio_app, machine="Printer 0.4"))
+        settings_for(studio_app, machine="Printer 0.4").slice(model, output)
     finally:
         os.dup2(saved, 0)
         for descriptor in (saved, read_end, write_end):
@@ -206,10 +212,10 @@ def test_slice_model_reports_a_failed_slice(studio_app: Path, tmp_path: Path) ->
     model.write_text("solid\nendsolid\n", encoding="utf-8")
     settings = settings_for(studio_app, machine="Printer 0.4")
     with pytest.raises(PrinterError, match="The model has no volume"):
-        slice_model(model, tmp_path / "bad.gcode.3mf", settings)
+        settings.slice(model, tmp_path / "bad.gcode.3mf")
     assert not (tmp_path / "bad.gcode.3mf").exists()
     with pytest.raises(PrinterError, match="no model file"):
-        slice_model(tmp_path / "absent.stl", tmp_path / "out.gcode.3mf", settings)
+        settings.slice(tmp_path / "absent.stl", tmp_path / "out.gcode.3mf")
 
 
 def test_slice_model_refuses_an_output_that_is_the_model_or_a_directory(
@@ -219,9 +225,9 @@ def test_slice_model_refuses_an_output_that_is_the_model_or_a_directory(
     model.write_text("the model", encoding="utf-8")
     settings = settings_for(studio_app, machine="Printer 0.4")
     with pytest.raises(PrinterError, match="is the model"):
-        slice_model(model, tmp_path / "." / "cube.3mf", settings)
+        settings.slice(model, tmp_path / "." / "cube.3mf")
     with pytest.raises(PrinterError, match="is a directory"):
-        slice_model(model, tmp_path, settings)
+        settings.slice(model, tmp_path)
     assert sorted(path.name for path in tmp_path.iterdir()) == ["Studio.app", "cube.3mf"]
     assert model.read_text("utf-8") == "the model"
 
@@ -229,9 +235,9 @@ def test_slice_model_refuses_an_output_that_is_the_model_or_a_directory(
 def test_a_preset_saved_in_bambu_studio_is_found_by_name_and_merged_with_its_parent(
     studio_app: Path, saved: Path
 ) -> None:
-    profiles = settings_for(studio_app).profiles
-    assert preset_names(profiles, "process", saved) == ["Standard", "Wide", "Standard thick"]
-    assert preset_names(profiles, "process") == ["Standard", "Wide"]
+    library = settings_for(studio_app).library()
+    assert library.names("process") == ["Standard", "Wide", "Standard thick"]
+    assert library.names("process", saved=False) == ["Standard", "Wide"]
     presets = resolve(settings_for(studio_app, machine="Printer 0.4", process="Standard thick"))
     process = presets.merged["process"]
     assert (process["name"], process["wall_loops"]) == ("Standard thick", "4")
@@ -258,7 +264,7 @@ def test_a_preset_file_is_named_by_its_path_and_takes_its_name_from_the_file(
 def test_a_custom_preset_that_cannot_be_used_is_refused(
     studio_app: Path, saved: Path, tmp_path: Path
 ) -> None:
-    def process(name: str) -> SlicerSettings:
+    def process(name: str) -> StudioSlicer:
         return settings_for(studio_app, machine="Printer 0.4", process=name)
 
     with pytest.raises(PrinterError, match="no preset file at"):
@@ -283,9 +289,8 @@ def test_a_slice_with_a_custom_preset_hands_bambu_studio_the_merged_file(
     model = tmp_path / "cube.stl"
     model.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
     output = tmp_path / "cube.gcode.3mf"
-    report = slice_model(
-        model, output, settings_for(studio_app, machine="Printer 0.4", process="Standard thick")
-    )
+    slicer = settings_for(studio_app, machine="Printer 0.4", process="Standard thick")
+    report = slicer.slice(model, output)
     given = json.loads(output.read_text("utf-8"))["process"]
     assert report.presets.changes == {"process": {"wall_loops": "4"}}
     assert (given["name"], given["wall_loops"], given["inherits"]) == ("Standard thick", "4", "")

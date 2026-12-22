@@ -48,6 +48,10 @@ class GcodeJob:
     filament_types: tuple[str, ...]
     print_seconds: int | None
     filament_grams: float | None
+    bed_temperature: float | None = None
+    """
+    The bed temperature of the first layer, in degrees Celsius.
+    """
     plate: int = 1
 
 
@@ -65,6 +69,25 @@ def _total(text: str | None) -> float | None:
     """
     numbers = _NUMBER.findall(text or "")
     return round(sum(float(number) for number in numbers), 2) if numbers else None
+
+
+# The keys OrcaSlicer and Bambu Studio write the first layer's bed temperature under, by
+# the build plate of `curr_bed_type`.
+_BED_KEYS = {
+    "Cool Plate": "cool_plate_temp_initial_layer",
+    "Textured Cool Plate": "textured_cool_plate_temp_initial_layer",
+    "Engineering Plate": "eng_plate_temp_initial_layer",
+    "High Temp Plate": "hot_plate_temp_initial_layer",
+    "Textured PEI Plate": "textured_plate_temp_initial_layer",
+    "Supertack Plate": "supertack_plate_temp_initial_layer",
+}
+
+
+def _bed_temperature(assigned: dict[str, str]) -> float | None:
+    key = _BED_KEYS.get(assigned.get("curr_bed_type", ""))
+    stated = assigned.get(key, "") if key else assigned.get("first_layer_bed_temperature", "")
+    number = _NUMBER.match(stated)
+    return float(number.group()) if number else None
 
 
 def _comments(text: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -140,4 +163,5 @@ def read_gcode(path: Path) -> GcodeJob:
         ),
         print_seconds=seconds,
         filament_grams=grams,
+        bed_temperature=_bed_temperature(assigned),
     )

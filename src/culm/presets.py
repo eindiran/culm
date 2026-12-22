@@ -1,0 +1,456 @@
+"""
+Presets of Bambu Studio and the slicers derived from it, and what a slice reports.
+
+Such a slicer keeps its presets as JSON files in one directory per vendor, with an index
+file `VENDOR.json` beside the directory. Its command line reads only the keys written
+in a preset file, so a preset is merged with its parents and templates before a slice:
+epistem/studio-cli-ignores-preset-inheritance.md.
+
+A preset is named by the name of one the slicer ships, the name of one the user saved
+in it, or the path of a `.json` file. The last two hold what differs from the preset
+they name in `inherits`: epistem/studio-cli-takes-merged-custom-presets.md.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+from culm.errors import PrinterError
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+SLICE_TIMEOUT_S = 600.0
+DEFAULT_STUDIO_APP = Path("/Applications/BambuStudio.app/Contents")
+DEFAULT_ORCA_APP = Path("/Applications/OrcaSlicer.app/Contents")
+# Where each slicer keeps the presets its user saved, in one directory per account.
+DEFAULT_SAVED_PRESETS = Path("~/Library/Application Support/BambuStudio/user")
+DEFAULT_ORCA_SAVED_PRESETS = Path("~/Library/Application Support/OrcaSlicer/user")
+KINDS = ("machine", "process", "filament")
+# Keys that describe a preset file and are not settings of the preset that includes it.
+_TEMPLATE_META = frozenset({"name", "type", "from", "instantiation", "setting_id"})
+# Keys of a custom preset that say what it is and where it came from, and change no setting.
+_CUSTOM_META = _TEMPLATE_META | {
+    "inherits",
+    "version",
+    "print_settings_id",
+    "filament_settings_id",
+    "printer_settings_id",
+}
+# The lists of the preset index that hold each kind. A printer model is a machine file.
+_INDEX_LISTS = {
+    "machine": ("machine_model_list", "machine_list"),
+    "process": ("process_list",),
+    "filament": ("filament_list",),
+}
+
+
+@dataclass(frozen=True)
+class PresetChoice:
+    """
+    The presets to slice with, by name or file. None means the default.
+    """
+
+    machine: str | None = None
+    """
+    Printer preset, such as `Bambu Lab H2S 0.4 nozzle`. It has no default.
+    """
+    process: str | None = None
+    """
+    Defaults to the printer preset's `default_print_profile`.
+    """
+    filament: str | None = None
+    """
+    Defaults to the first of the printer preset's `default_filament_profile`, or else
+    of its printer model's `default_materials`.
+    """
+    bed_type: str | None = None
+    """
+    Build plate, such as `Textured PEI Plate`. Defaults to the printer model's.
+    """
+
+
+@dataclass(frozen=True)
+class SlicerSettings:
+    """
+    The `[slicer]` table of the config: where the slicers are, and the presets for a
+    Bambu printer. A Klipper printer names its presets in its own table.
+    """
+
+    choice: PresetChoice = PresetChoice()
+    studio_app: Path = DEFAULT_STUDIO_APP
+    """
+    The `Contents` directory of Bambu Studio's app bundle.
+    """
+    saved_presets: Path = DEFAULT_SAVED_PRESETS
+    """
+    Directory of the presets the user saved in Bambu Studio.
+    """
+    orca_app: Path = DEFAULT_ORCA_APP
+    """
+    The `Contents` directory of OrcaSlicer's app bundle.
+    """
+    orca_profiles: Path | None = None
+    """
+    Directory of OrcaSlicer's presets as JSON files: `resources/profiles` of a checkout
+    of its source at the app's version. None means the app's own `Resources/profiles`.
+    """
+    orca_saved_presets: Path = DEFAULT_ORCA_SAVED_PRESETS
+    """
+    Directory of the presets the user saved in OrcaSlicer.
+    """
+
+
+@dataclass(frozen=True)
+class Presets:
+    """
+    The merged presets of one slice, by kind, and the build plate.
+    """
+
+    merged: Mapping[str, Mapping[str, object]]
+    bed_type: str
+    changes: Mapping[str, Mapping[str, object]]
+    """
+    For each kind whose preset is a custom one: the settings it changes in its parent.
+    """
+
+    def name(self, kind: str) -> str:
+        """
+        Name of the preset of `kind`.
+        """
+        return str(self.merged[kind].get("name"))
+
+
+@dataclass(frozen=True)
+class SliceReport:
+    """
+    A finished slice: where the file is, what it was sliced with, and any warnings.
+    """
+
+    output: Path
+    presets: Presets
+    warnings: tuple[str, ...]
+
+
+# Cached because merging one preset looks up each of its parents and templates.
+@functools.cache
+def _index(vendor: Path) -> Mapping[str, Mapping[str, Path]]:
+    """
+    Preset files by kind and preset name, from the index file next to `vendor`.
+
+    A file is not always named after its preset: epistem/studio-preset-file-names.md.
+    """
+    path = vendor.with_suffix(".json")
+    try:
+        document = json.loads(path.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PrinterError(f"cannot read the preset index {path}: {e}") from e
+    index: dict[str, dict[str, Path]] = {kind: {} for kind in _INDEX_LISTS}
+    for kind, lists in _INDEX_LISTS.items():
+        for entry in (e for name in lists for e in document.get(name, [])):
+            match entry:
+                case {"name": str(name), "sub_path": str(sub_path)}:
+                    index[kind][name] = vendor / sub_path
+    return index
+
+
+def _is_file(name: str) -> bool:
+    """
+    Whether `name` names a preset by the path of its file.
+    """
+    return name.endswith(".json")
+
+
+def _read(path: Path) -> dict[str, object]:
+    try:
+        document = json.loads(path.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise PrinterError(f"cannot read the preset {path}: {e}") from e
+    if not isinstance(document, dict):
+        raise PrinterError(f"the preset {path} is not a JSON object")
+    # A preset file may leave its name to the name of the file.
+    document.setdefault("name", path.stem)
+    return document
+
+
+def first(value: object) -> str | None:
+    """
+    `value` when it is a string, or its first item when it is a list of them.
+    """
+    match value:
+        case str(text) if text:
+            return text
+        case [str(text), *_] if text:
+            return text
+    return None
+
+
+@dataclass(frozen=True)
+class Library:
+    """
+    The presets one slicer can slice with.
+    """
+
+    slicer: str
+    """
+    The slicer's name, for messages.
+    """
+    vendors: tuple[Path, ...]
+    """
+    The vendor directories of the shipped presets. A name is looked up in each in turn.
+    """
+    saved: Path | None = None
+    """
+    Directory of the presets the user saved in the slicer, in one directory per account.
+    """
+
+    def _saved(self, kind: str) -> dict[str, Path]:
+        """
+        Files of the saved presets of `kind`, by preset name.
+
+        The name is read from the file. A file that is no preset is left out.
+        """
+        found: dict[str, Path] = {}
+        pattern = f"*/{kind}/*.json"
+        for path in sorted(self.saved.expanduser().glob(pattern)) if self.saved else ():
+            try:
+                document = json.loads(path.read_text("utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            match document:
+                case {"name": str(name)}:
+                    found[name] = path
+        return found
+
+    def _shipped(self, kind: str, name: str, near: Path | None = None) -> tuple[Path, Path] | None:
+        """
+        The vendor directory and the file of a shipped preset, looking in `near` first.
+        """
+        for vendor in (*((near,) if near else ()), *self.vendors):
+            if path := _index(vendor)[kind].get(name):
+                return vendor, path
+        return None
+
+    def _find(self, kind: str, name: str, near: Path | None) -> tuple[Path | None, Path]:
+        if _is_file(name):
+            path = Path(name).expanduser()
+            if not path.is_file():
+                raise PrinterError(f"no preset file at {name}")
+            return near, path
+        if found := self._shipped(kind, name, near):
+            return found
+        if saved := self._saved(kind).get(name):
+            return near, saved
+        raise PrinterError(f"{self.slicer} has no {kind} preset named {name!r}")
+
+    def load(self, kind: str, name: str) -> dict[str, object]:
+        """
+        The preset as its file holds it. Raises `PrinterError` when there is none.
+        """
+        return _read(self._find(kind, name, None)[1])
+
+    def is_shipped(self, kind: str, name: str) -> bool:
+        """
+        Whether `name` is the name of a preset the slicer ships.
+        """
+        return not _is_file(name) and self._shipped(kind, name) is not None
+
+    def vendor(self, kind: str, name: str) -> Path:
+        """
+        The vendor directory of a shipped preset, or of the nearest shipped preset that a
+        custom one inherits from. Raises `PrinterError` when there is none.
+        """
+        seen = set()
+        while name not in seen:
+            seen.add(name)
+            if not _is_file(name) and (found := self._shipped(kind, name)):
+                return found[0]
+            match self.load(kind, name).get("inherits"):
+                case str(parent) if parent:
+                    name = parent
+                case _:
+                    break
+        raise PrinterError(f"the {kind} preset {name!r} inherits from no preset of {self.slicer}")
+
+    def flatten(self, kind: str, name: str, near: Path | None = None) -> dict[str, object]:
+        """
+        Settings of a preset with its parents and templates merged in.
+
+        A preset's own keys win over its `include` templates, which win over `inherits`.
+        The presets a shipped preset names are looked up in its own vendor first.
+        Raises `PrinterError` when the preset or one it names is missing.
+        """
+        vendor, path = self._find(kind, name, near)
+        own = _read(path)
+        merged: dict[str, object] = {}
+        match own.get("inherits"):
+            case str(parent) if parent:
+                merged.update(self.flatten(kind, parent, vendor))
+        match own.get("include"):
+            case list(templates):
+                for template in templates:
+                    settings = self.flatten(kind, str(template), vendor)
+                    merged.update({k: v for k, v in settings.items() if k not in _TEMPLATE_META})
+        merged.update({k: v for k, v in own.items() if k != "include"})
+        merged["inherits"] = ""
+        return merged
+
+    def names(self, kind: str, *, saved: bool = True) -> list[str]:
+        """
+        Names of the presets of `kind` that a user can select: the shipped ones in order,
+        then, with `saved`, the ones saved in the slicer.
+        """
+        shipped = sorted(
+            {
+                name
+                for vendor in self.vendors
+                for name, path in _index(vendor)[kind].items()
+                if _read(path).get("instantiation") == "true"
+            }
+        )
+        own = sorted(self._saved(kind)) if saved else ()
+        return [*shipped, *(name for name in own if name not in shipped)]
+
+    def changes(self, kind: str, name: str) -> dict[str, object] | None:
+        """
+        The settings a custom preset changes in its parent, or None for a shipped preset.
+        """
+        if self.is_shipped(kind, name):
+            return None
+        own = self.load(kind, name)
+        return {key: value for key, value in own.items() if key not in _CUSTOM_META}
+
+
+def _check_compatible(preset: Mapping[str, object], kind: str, machine: str) -> None:
+    match preset.get("compatible_printers"):
+        case list(printers) if printers and machine not in printers:
+            raise PrinterError(f"the {kind} preset {preset.get('name')!r} is not for {machine!r}")
+
+
+def resolve(library: Library, choice: PresetChoice) -> Presets:
+    """
+    Merge the presets that `choice` names, filling in the printer preset's defaults.
+
+    Raises `PrinterError` when no printer preset is named, a preset is missing, the
+    process or filament preset is for another printer, or nothing names a build plate.
+    """
+    if not choice.machine:
+        raise PrinterError("no printer preset: pass --machine (culm presets machine lists them)")
+    machine = library.flatten("machine", choice.machine)
+    vendor = library.vendor("machine", choice.machine)
+
+    @functools.cache
+    def model() -> Mapping[str, object]:
+        match machine.get("printer_model"):
+            case str(name) if name and library.is_shipped("machine", name):
+                return library.flatten("machine", name, vendor)
+        return {}
+
+    def default_filament() -> str | None:
+        own = first(machine.get("default_filament_profile"))
+        return own or first(str(model().get("default_materials", "")).split(";"))
+
+    names = {
+        "machine": choice.machine,
+        "process": choice.process or first(machine.get("default_print_profile")),
+        "filament": choice.filament or default_filament(),
+    }
+    merged: dict[str, Mapping[str, object]] = {"machine": machine}
+    changes: dict[str, Mapping[str, object]] = {}
+    for kind, name in names.items():
+        if not name:
+            raise PrinterError(f"the printer preset names no default {kind} preset: pass --{kind}")
+        if kind != "machine":
+            merged[kind] = library.flatten(kind, name, vendor)
+            _check_compatible(merged[kind], kind, str(machine.get("name")))
+        if (changed := library.changes(kind, name)) is not None:
+            changes[kind] = changed
+    bed_type = (
+        choice.bed_type
+        or first(machine.get("default_bed_type"))
+        or first(model().get("default_bed_type"))
+    )
+    if not bed_type:
+        raise PrinterError("the printer preset names no default build plate: pass --bed-type")
+    return Presets(merged, bed_type, changes)
+
+
+class Slicer(Protocol):
+    """
+    A slicer that `culm slice` runs for the printers of one backend.
+    """
+
+    @property
+    def name(self) -> str:
+        """
+        The slicer's name, for messages.
+        """
+        ...
+
+    def library(self, machine: str | None = None) -> Library:
+        """
+        The presets to choose from: all of them, or those that go with a printer preset.
+        """
+        ...
+
+    def slice(self, model: Path, output: Path, timeout_s: float = SLICE_TIMEOUT_S) -> SliceReport:
+        """
+        Slice `model` and write the sliced file to `output`.
+
+        Raises `PrinterError` when a preset is missing, the slicer cannot be run, does
+        not finish within `timeout_s` seconds, or reports that the slice failed.
+        """
+        ...
+
+
+def check_paths(model: Path, output: Path) -> None:
+    """
+    Raise `PrinterError` when `model` cannot be sliced into `output`.
+    """
+    if not model.is_file():
+        raise PrinterError(f"no model file at {model}")
+    if output.is_dir():
+        raise PrinterError(f"{output} is a directory: name the sliced file")
+    if output.exists() and output.samefile(model):
+        raise PrinterError(f"{output} is the model: the sliced file would replace it")
+
+
+def run_slicer(
+    name: str, command: list[str], workdir: Path, timeout_s: float
+) -> subprocess.CompletedProcess[bytes]:
+    """
+    Run a slicer's command line in `workdir` and return what it printed.
+
+    Raises `PrinterError` when it cannot be run or does not finish within `timeout_s`.
+    """
+    try:
+        # Without a stdin of its own, the slicer would share the one that `culm mcp`
+        # reads its requests from.
+        return subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout_s,
+            check=False,
+            cwd=workdir,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise PrinterError(f"{name} did not finish within {timeout_s:g} s") from e
+    except OSError as e:
+        raise PrinterError(f"cannot run {command[0]}: {e}") from e
+
+
+def move_sliced(sliced: Path, output: Path) -> None:
+    """
+    Move the file a slicer wrote to `output`.
+    """
+    try:
+        shutil.move(sliced, output)
+    except OSError as e:
+        raise PrinterError(f"cannot write the sliced file to {output}: {e}") from e

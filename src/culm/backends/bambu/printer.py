@@ -8,6 +8,7 @@ for its storage and RTSP for its camera. `BambuLink` is one MQTT session.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
@@ -25,9 +26,10 @@ from culm.backends.bambu.job import (
     printer_problems,
     project_file_request,
     read_job,
+    slice_problems,
 )
 from culm.backends.bambu.session import PrinterSession
-from culm.backends.bambu.slicer import SLICED_SUFFIX
+from culm.backends.bambu.slicer import SLICED_SUFFIX, StudioSlicer
 from culm.backends.bambu.status import IDLE_STATES, as_document, status_of
 from culm.backends.bambu.storage import Storage
 from culm.backends.base import (
@@ -47,6 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from culm.backends.bambu.session import PrinterState
+    from culm.presets import SlicerSettings
 
 
 def _accepted(reply: Mapping[str, object] | None) -> bool:
@@ -192,10 +195,15 @@ class BambuPrinter(Printer):
         Option("access_code_file", Path, "file that holds the printer's LAN access code"),
         Option("ca_file", Path, "CA certificates that sign the printer's certificate"),
     )
-    slices: ClassVar[bool] = True
-
     access_code_file: Path = DEFAULT_ACCESS_CODE_FILE
     ca_file: Path = DEFAULT_CA_FILE
+
+    def slicer(self, settings: SlicerSettings, chosen: Mapping[str, str]) -> StudioSlicer:
+        """
+        Bambu Studio with the presets of the config's `[slicer]` table, or of `chosen`.
+        """
+        choice = dataclasses.replace(settings.choice, **chosen)
+        return StudioSlicer(settings.studio_app, settings.saved_presets, choice)
 
     def _access_code(self) -> str:
         return read_access_code(self.access_code_file.expanduser())
@@ -261,6 +269,14 @@ class BambuPrinter(Printer):
         Read one plate of a `.gcode.3mf`.
         """
         return read_job(path, plate)
+
+    def slice_problems(self, job: Job) -> list[str]:
+        """
+        Reasons the file is not a sound slice: a checksum mismatch or incomplete presets.
+        """
+        if not isinstance(job, PrintJob):
+            raise PrinterError("a Bambu printer prints a .gcode.3mf")
+        return slice_problems(job)
 
     def job_problems(self, job: Job, link: Link, limits: Limits) -> list[str]:
         """

@@ -420,13 +420,6 @@ def test_only_an_http_address_is_fetched(address: str) -> None:
         Moonraker("voron.test").fetch(address)
 
 
-def test_slicing_for_a_klipper_printer_is_not_implemented(
-    config: Callable[..., str], tmp_path: Path
-) -> None:
-    with pytest.raises(PrinterError, match="not implemented: slicing for a klipper printer"):
-        cli.run(["slice", str(tmp_path / "cube.stl"), config()])
-
-
 class Notifications:
     """
     Records what the watcher asks to have sent.

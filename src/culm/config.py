@@ -18,18 +18,25 @@ https = false
 api_key_file = "~/.config/culm/voron_api_key"   # for a machine Moonraker does not trust
 snapshot_url = "http://voron.example/webcam/?action=snapshot"
 model = "Voron 2.4 350"     # the printer model a sliced file has to name
+machine = "Voron 2.4 350 0.4 nozzle"   # OrcaSlicer printer preset for culm slice
+process = "0.20mm Standard @Voron"     # default: the printer preset's
+filament = "Generic ABS @System"       # default: the printer preset's
+bed_type = "Textured PEI Plate"
 
 [limits]                    # no limit applies until a key is set
 max_print_minutes = 360
 max_filament_grams = 300
 
-[slicer]
+[slicer]                    # the presets here are for a Bambu printer
 machine = "Bambu Lab H2S 0.4 nozzle"   # printer preset; the next three default from it
 process = "0.20mm Standard @BBL H2S"
 filament = "Bambu PLA Basic @BBL H2S"
 bed_type = "Textured PEI Plate"
 studio_app = "/Applications/BambuStudio.app/Contents"
 saved_presets = "~/Library/Application Support/BambuStudio/user"
+orca_app = "/Applications/OrcaSlicer.app/Contents"
+orca_profiles = "~/src/OrcaSlicer/resources/profiles"   # a source checkout at the app's version
+orca_saved_presets = "~/Library/Application Support/OrcaSlicer/user"
 
 [watcher]
 data_dir = "~/.local/state/culm/watcher"        # event log and camera frames
@@ -49,6 +56,7 @@ that is set.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -60,9 +68,9 @@ from typing import TYPE_CHECKING
 
 from culm.backends import BACKENDS
 from culm.backends.bambu.printer import BambuPrinter
-from culm.backends.bambu.slicer import DEFAULT_SAVED_PRESETS, DEFAULT_STUDIO_APP, SlicerSettings
 from culm.backends.base import Limits
 from culm.errors import PrinterError
+from culm.presets import PresetChoice, SlicerSettings
 from culm.watcher import Settings as WatcherSettings
 
 if TYPE_CHECKING:
@@ -79,7 +87,17 @@ _MAIN_KEYS = ("host", "access_code_file", "ca_file")
 _KEYS = {
     "": (*_MAIN_KEYS, "default_printer", "printers", "limits", "slicer", "watcher"),
     "limits": ("max_print_minutes", "max_filament_grams"),
-    "slicer": ("machine", "process", "filament", "bed_type", "studio_app", "saved_presets"),
+    "slicer": (
+        "machine",
+        "process",
+        "filament",
+        "bed_type",
+        "studio_app",
+        "saved_presets",
+        "orca_app",
+        "orca_profiles",
+        "orca_saved_presets",
+    ),
     "watcher": ("data_dir", "photo", "ntfy_topic_file", "ntfy_server"),
 }
 _PRINTER_NAME = re.compile(r"[A-Za-z0-9_-]+")
@@ -231,6 +249,25 @@ def _printers(document: dict[str, object], path: Path) -> dict[str, PrinterEntry
     return printers
 
 
+def _slicer_settings(table: Mapping[str, str]) -> SlicerSettings:
+    defaults = SlicerSettings()
+    paths = {
+        key: Path(table[key])
+        for key in (
+            "studio_app",
+            "saved_presets",
+            "orca_app",
+            "orca_profiles",
+            "orca_saved_presets",
+        )
+        if table.get(key)
+    }
+    choice = PresetChoice(
+        **{key: table.get(key) or None for key in ("machine", "process", "filament", "bed_type")}
+    )
+    return dataclasses.replace(defaults, choice=choice, **paths)
+
+
 def parse_config(text: str, path: Path) -> Config:
     """
     The settings that the TOML `text` holds. `path` names the file in a message.
@@ -258,7 +295,7 @@ def parse_config(text: str, path: Path) -> Config:
     if not isinstance(watcher.get("photo", True), bool):
         raise PrinterError(f"{path}: watcher.photo must be true or false")
     defaults = WatcherSettings()
-    for key in ("studio_app", "saved_presets", "machine", "process", "filament", "bed_type"):
+    for key in _KEYS["slicer"]:
         if not isinstance(slicer.get(key, ""), str):
             raise PrinterError(f"{path}: slicer.{key} must be a string")
     return Config(
@@ -268,14 +305,7 @@ def parse_config(text: str, path: Path) -> Config:
             max_print_minutes=_limit(limits, "max_print_minutes", path),
             max_filament_grams=_limit(limits, "max_filament_grams", path),
         ),
-        slicer=SlicerSettings(
-            studio_app=Path(slicer.get("studio_app", DEFAULT_STUDIO_APP)),
-            machine=slicer.get("machine") or None,
-            process=slicer.get("process") or None,
-            filament=slicer.get("filament") or None,
-            bed_type=slicer.get("bed_type") or None,
-            saved_presets=Path(slicer.get("saved_presets", DEFAULT_SAVED_PRESETS)),
-        ),
+        slicer=_slicer_settings(slicer),
         watcher=WatcherSettings(
             data_dir=Path(watcher.get("data_dir", defaults.data_dir)),
             photo=watcher.get("photo", defaults.photo),

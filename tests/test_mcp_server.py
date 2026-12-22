@@ -16,6 +16,7 @@ from mcp.types import ImageContent, TextContent
 
 from culm import cli
 from culm.backends.bambu.session import PrinterState
+from culm.backends.bambu.slicer import StudioSlicer
 from culm.backends.base import DEFAULT_TIMEOUT_S
 from culm.errors import PrinterError
 from culm.mcp_server import build
@@ -193,11 +194,11 @@ def test_slice_model_gives_bambu_studio_no_longer_than_one_call_waits(
 ) -> None:
     allowed: list[float] = []
 
-    def slice_model(_model: Path, _output: Path, _settings: object, timeout_s: float) -> None:
+    def slice_model(_slicer: object, _model: Path, _output: Path, timeout_s: float) -> None:
         allowed.append(timeout_s)
         raise PrinterError("Bambu Studio did not finish")
 
-    monkeypatch.setattr(cli, "slice_model", slice_model)
+    monkeypatch.setattr(StudioSlicer, "slice", slice_model)
 
     async def body(client: Client) -> None:
         result = await client.call_tool("slice_model", {"model": str(tmp_path / "cube.stl")})
@@ -218,7 +219,7 @@ def test_a_command_that_cannot_run_is_a_tool_error(common: list[str]) -> None:
     async def body(client: Client) -> None:
         result = await client.call_tool("list_presets", {"kind": "machine"})
         assert result.is_error
-        assert "cannot read Bambu Studio's preset index" in _text(result.content[0])
+        assert "cannot read the preset index" in _text(result.content[0])
         result = await client.call_tool("check_file", {"file": "cube.gcode.3mf"})
         assert result.is_error
         assert "not an absolute path" in _text(result.content[0])

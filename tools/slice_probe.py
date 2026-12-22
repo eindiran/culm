@@ -18,7 +18,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from culm.backends.bambu.slicer import flatten
+from culm.presets import Library
 
 STUDIO_APP = Path("/Applications/BambuStudio.app/Contents")
 TIMEOUT_S = 180
@@ -107,13 +107,14 @@ def main() -> int:
 
     studio = args.studio_app / "MacOS" / "BambuStudio"
     profiles = args.studio_app / "Resources" / "profiles" / "BBL"
+    library = Library("Bambu Studio", (profiles,))
     names = {"machine": args.machine, "process": args.process, "filament": args.filament}
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         shipped = {kind: profiles / kind / f"{name}.json" for kind, name in names.items()}
         flat = {kind: root / f"{kind}.json" for kind in names}
         for kind, name in names.items():
-            flat[kind].write_text(json.dumps(flatten(profiles, kind, name)), encoding="utf-8")
+            flat[kind].write_text(json.dumps(library.flatten(kind, name)), encoding="utf-8")
         print(f"shipped presets: {slice_cube(studio, shipped, root / 'shipped')}")
         print(f"flattened presets: {slice_cube(studio, flat, root / 'flattened')}")
     return 0

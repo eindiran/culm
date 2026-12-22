@@ -38,6 +38,8 @@ on what it covers.
 - `epistem/mcp-wait-cap-under-client-timeout.md`: MCP clients' tool timeouts against the 300 s wait cap of culm mcp
 - `epistem/moonraker-upload-answer-has-no-result.md`: Moonraker's answer to a file upload has no result key
 - `epistem/ntfy-file-and-text-in-one-request.md`: ntfy.sh takes a file and its text in one request
+- `epistem/orcaslicer-app-packs-its-presets.md`: OrcaSlicer 2.5.4 ships its presets as packed .opc files
+- `epistem/orcaslicer-cli-slice-for-klipper.md`: What OrcaSlicer's command line does in a slice for a Klipper printer
 - `epistem/paho-name-match-uses-dialed-host.md`: paho-mqtt matches a certificate only against the host it dials
 - `epistem/print-approval-each-print.md`: An agent asks the user before every print it starts
 - `epistem/printer-backend-chosen-per-printer.md`: Each printer in the config names its backend

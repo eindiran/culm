@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import dataclasses
 import json
 import logging
 import math
@@ -27,15 +26,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 from culm.backends import BACKENDS
-from culm.backends.bambu.job import read_job, slice_problems
-from culm.backends.bambu.slicer import (
-    KINDS,
-    SLICE_TIMEOUT_S,
-    SLICED_SUFFIX,
-    flatten,
-    preset_names,
-    slice_model,
-)
 from culm.backends.base import DEFAULT_TIMEOUT_S, JobState, Limits, Link
 from culm.config import (
     DEFAULT_CONFIG_FILE,
@@ -47,6 +37,7 @@ from culm.config import (
 )
 from culm.errors import PrinterError
 from culm.notify import NotifyError, Ntfy, read_topic
+from culm.presets import KINDS, SLICE_TIMEOUT_S
 from culm.watcher import EventLog, Watcher
 from culm.watcher import Settings as WatcherSettings
 
@@ -54,13 +45,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from culm.backends.base import Job, Printer, Reply, Status
+    from culm.presets import Library
 
 HOST_VARIABLE = "CULM_HOST"
 PRINTER_VARIABLE = "CULM_PRINTER"
 _DESCRIPTION = """\
 Drive a 3D printer on the LAN, a Bambu Lab printer or a Klipper printer behind Moonraker:
 check a sliced file against the printer, start and follow the print, and look at the bed
-through the camera. For a Bambu printer it also slices the model.
+through the camera. It also slices the model, with Bambu Studio or OrcaSlicer.
 """
 _EPILOG = """\
 A print, from a model to the finished part:
@@ -389,40 +381,45 @@ def events_command(args: argparse.Namespace, config: Config) -> Result:
     return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events, log))
 
 
-def slice_command(args: argparse.Namespace, config: Config) -> Result:
+def _slicing_printer(args: argparse.Namespace, config: Config) -> Printer:
     """
-    Slice a model with Bambu Studio and check the sliced file.
+    The printer to slice for. Slicing reaches no printer, so one without an address will do.
     """
     entry = _entry(args, config)
-    if not BACKENDS[entry.backend].slices:
-        raise NotImplementedError(
-            f"slicing for a {entry.backend} printer: slice the model in a slicer that has "
-            f"a profile for the printer, and give check and print the sliced file"
-        )
-    if args.model.suffix.lower() in (".step", ".stp"):
-        raise PrinterError("Bambu Studio's command line reads no STEP files: export an STL")
+    return open_printer(entry, entry.host or "", DEFAULT_TIMEOUT_S)
+
+
+def slice_command(args: argparse.Namespace, config: Config) -> Result:
+    """
+    Slice a model with the slicer of the printer's backend and check the sliced file.
+    """
+    printer = _slicing_printer(args, config)
     chosen = {
         key: value
         for key in ("machine", "process", "filament", "bed_type")
         if (value := getattr(args, key))
     }
-    settings = dataclasses.replace(config.slicer, **chosen)
-    output = args.output or args.model.with_name(f"{args.model.stem}{SLICED_SUFFIX}")
-    report = slice_model(args.model, output, settings, args.slice_timeout)
-    job = read_job(output)
-    problems = slice_problems(job)
+    slicer = printer.slicer(config.slicer, chosen)
+    output = args.output or args.model.with_name(f"{args.model.stem}{printer.sliced_suffix}")
+    printer.upload_name(output.name)
+    report = slicer.slice(args.model, output, args.slice_timeout)
+    job = printer.read_job(output)
+    problems = printer.slice_problems(job)
     presets = {kind: report.presets.name(kind) for kind in KINDS}
     job_document = _job_document(output, job)
     document: dict[str, object] = {
         "output": str(output),
+        "slicer": slicer.name,
         "job": job_document,
         "presets": presets,
+        "bed_type": report.presets.bed_type,
         "changes": {kind: dict(changed) for kind, changed in report.presets.changes.items()},
         "warnings": list(report.warnings),
         "problems": problems,
     }
     lines = [
         f"sliced file: {output}",
+        f"slicer: {slicer.name}",
         *(f"{kind} preset: {name}" for kind, name in presets.items()),
         *(
             f"{kind} preset changes: "
@@ -438,31 +435,36 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
 
 def presets_command(args: argparse.Namespace, config: Config) -> Result:
     """
-    List the presets Bambu Studio ships and the ones saved in it, optionally only those
-    for one printer preset.
+    List the presets the printer's slicer ships and the ones saved in it, optionally only
+    those for one printer preset.
     """
-    profiles, saved = config.slicer.profiles, config.slicer.saved_presets
-    names = preset_names(profiles, args.kind, saved)
-    shipped = set(preset_names(profiles, args.kind))
-    if args.machine and args.machine not in preset_names(profiles, "machine", saved):
+    slicer = _slicing_printer(args, config).slicer(config.slicer, {})
+    if args.machine and args.machine not in slicer.library().names("machine"):
         raise PrinterError(
-            f"Bambu Studio has no printer preset named {args.machine!r} "
+            f"{slicer.name} has no printer preset named {args.machine!r} "
             "(culm presets machine lists them)"
         )
+    library = slicer.library(args.machine)
+    names = library.names(args.kind)
+    shipped = set(library.names(args.kind, saved=False))
     if args.machine and args.kind != "machine":
-        names = [
-            name
-            for name in names
-            if args.machine
-            in _as_list(flatten(profiles, args.kind, name, saved).get("compatible_printers"))
-        ]
+        names = [name for name in names if _is_for(library, args.kind, name, args.machine)]
     own = [name for name in names if name not in shipped]
-    lines = [f"{name} (saved in Bambu Studio)" if name in own else name for name in names]
+    lines = [f"{name} (saved in {slicer.name})" if name in own else name for name in names]
     return Result(0, {"presets": names, "saved": own}, lines or ["no presets"])
 
 
-def _as_list(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
+def _is_for(library: Library, kind: str, name: str, machine: str) -> bool:
+    """
+    Whether a preset can be sliced with for the printer preset `machine`. One that lists
+    no printers is for all of them. A saved preset whose parent is another vendor's is
+    not for this library's printers.
+    """
+    try:
+        printers = library.flatten(kind, name).get("compatible_printers")
+    except PrinterError:
+        return False
+    return not printers or (isinstance(printers, list) and machine in printers)
 
 
 def printers_command(args: argparse.Namespace, config: Config) -> Result:
@@ -700,13 +702,22 @@ def _parser(
         sub.set_defaults(run=run, local=local)
         return sub
 
-    slice_parser = add("slice", slice_command, "Slice a model with Bambu Studio.", local=True)
+    slice_parser = add(
+        "slice",
+        slice_command,
+        "Slice a model for the printer that --printer names: with Bambu Studio, or with "
+        "OrcaSlicer for a Klipper printer.",
+        local=True,
+    )
     slice_parser.add_argument("model", type=Path, help="an STL or 3MF model")
     slice_parser.add_argument(
-        "--output", type=Path, metavar="FILE", help=f"default: MODEL{SLICED_SUFFIX} beside it"
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help="default: beside the model, named MODEL.gcode.3mf or MODEL.gcode",
     )
     slice_parser.add_argument(
-        "--machine", metavar="PRESET", help="printer preset (default: slicer.machine in the config)"
+        "--machine", metavar="PRESET", help="printer preset (default: the config's)"
     )
     slice_parser.add_argument(
         "--process",
@@ -727,12 +738,13 @@ def _parser(
         type=_number(float, 1, "seconds"),
         default=SLICE_TIMEOUT_S,
         metavar="SECONDS",
-        help="how long Bambu Studio may take (default: %(default)g)",
+        help="how long the slicer may take (default: %(default)g)",
     )
     presets_parser = add(
         "presets",
         presets_command,
-        "List the presets Bambu Studio ships and the ones saved in it.",
+        "List the presets that the slicer of the printer --printer names ships, and the "
+        "ones saved in it.",
         local=True,
     )
     presets_parser.add_argument("kind", choices=KINDS, help="which presets to list")
@@ -756,7 +768,7 @@ def _parser(
         job_parser.add_argument(
             "file",
             type=Path,
-            help=f"a sliced file: {SLICED_SUFFIX} for a Bambu printer, .gcode for Klipper",
+            help="a sliced file: .gcode.3mf for a Bambu printer, .gcode for Klipper",
         )
         job_parser.add_argument(
             "--plate",

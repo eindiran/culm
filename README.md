@@ -11,7 +11,7 @@ backend:
 | Backend | Printer | Slicer |
 | --- | --- | --- |
 | `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) |
-| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | Any |
+| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
 
 ## Install
 
@@ -35,6 +35,8 @@ pre-commit install
 | `bambu` | [ffmpeg](https://ffmpeg.org) | On `PATH` for `snapshot`, with LAN Only Liveview on at the printer |
 | `klipper` | Access to Moonraker | This machine among Moonraker's [`trusted_clients`](https://moonraker.readthedocs.io/en/latest/configuration/#authorization), or its API key in the printer's `api_key_file` |
 | `klipper` | `printer.cfg` | The sections [Moonraker requires](https://moonraker.readthedocs.io/en/latest/installation/#klipper-configuration-requirements) |
+| `klipper` | Printer preset | `machine` in the printer's table, or `--machine`, such as `Voron 2.4 350 0.4 nozzle` |
+| `klipper` | OrcaSlicer | Installed, for `slice`. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
 | `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url` |
 | Both | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |
 
@@ -46,8 +48,8 @@ pre-commit install
 | --- | --- |
 | `culm printers` | Lists the printers of the config |
 | `culm add-printer NAME HOST` | Adds a printer to the config |
-| `culm slice MODEL` | Slices an STL or 3MF into `MODEL.gcode.3mf` and checks the result (`bambu`) |
-| `culm presets KIND` | Lists the machine, process or filament presets (`bambu`) |
+| `culm slice MODEL` | Slices an STL or 3MF into `MODEL.gcode.3mf` (`bambu`) or `MODEL.gcode` (`klipper`) and checks the result |
+| `culm presets KIND` | Lists the machine, process or filament presets |
 | `culm status` | Prints firmware, state and temperatures, and why the printer cannot take a job |
 | `culm files` | Lists the files in the printer's storage. `--delete NAME` deletes one |
 | `culm check FILE` | Lists what keeps the printer from starting a sliced file |

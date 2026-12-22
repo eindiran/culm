@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from pathlib import Path
     from types import TracebackType
 
+    from culm.presets import Slicer, SlicerSettings
+
 DEFAULT_TIMEOUT_S = 15.0
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")
 
@@ -468,10 +470,6 @@ class Printer(ABC):
     How the name of a file that the printer can print ends.
     """
     options: ClassVar[tuple[Option, ...]] = ()
-    slices: ClassVar[bool] = False
-    """
-    Whether `culm slice` can slice a model for this backend.
-    """
 
     name: str
     """
@@ -495,6 +493,16 @@ class Printer(ABC):
         """
         Raise `PrinterError` for a setting that no later attempt to connect can get past.
         """
+
+    def slicer(self, settings: SlicerSettings, chosen: Mapping[str, str]) -> Slicer:
+        """
+        The slicer for this printer's models, with the presets of `chosen` (`machine`,
+        `process`, `filament`, `bed_type`) in place of the configured ones.
+        """
+        raise NotImplementedError(
+            f"slicing for a {self.backend} printer: slice the model in a slicer that has "
+            f"a profile for the printer, and give check and print the sliced file"
+        )
 
     def upload_name(self, name: str) -> str:
         """
@@ -530,6 +538,12 @@ class Printer(ABC):
         Read plate `plate` of the sliced file at `path`.
         """
         raise NotImplementedError(f"reading a sliced file for a {self.backend} printer")
+
+    def slice_problems(self, job: Job) -> list[str]:
+        """
+        Reasons a file that was just sliced is not a sound slice, whatever printer it is for.
+        """
+        return []
 
     def job_problems(self, job: Job, link: Link, limits: Limits) -> list[str]:
         """

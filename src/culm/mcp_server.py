@@ -31,8 +31,8 @@ or a Klipper printer behind Moonraker. printer_status names the backend. File ar
 are absolute paths on the machine this server runs on.
 
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
-user. A Bambu printer takes a .gcode.3mf, which slice_model makes; a Klipper printer
-takes a .gcode from the user's slicer, and slice_model is not implemented for it.
+user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
+printer, a .gcode with OrcaSlicer for a Klipper printer.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament and the
 build plate and asked whether the bed is clear. Then call wait_job with the job that
@@ -145,8 +145,9 @@ class _Tools:
         ] = None,
     ) -> dict[str, Any]:
         """
-        The presets Bambu Studio ships and, in `saved`, the ones the user saved in it:
-        printer presets, or process or filament presets.
+        The presets the printer's slicer ships (Bambu Studio, or OrcaSlicer for a Klipper
+        printer) and, in `saved`, the ones the user saved in it: printer presets, or process
+        or filament presets.
         """
         return self.run("presets", *([f"--machine={machine}"] if machine else []), "--", kind)
 
@@ -169,9 +170,10 @@ class _Tools:
         ] = None,
     ) -> dict[str, Any]:
         """
-        Slice a model into a .gcode.3mf for a Bambu printer with Bambu Studio and check the
-        result. `job` has the print time, filament weight and type; `problems` and `warnings`
-        say what is wrong.
+        Slice a model for the printer and check the result: into a .gcode.3mf with Bambu
+        Studio for a Bambu printer, into a .gcode with OrcaSlicer for a Klipper printer.
+        `job` has the print time, filament weight and type; `problems` and `warnings` say
+        what is wrong.
         The process and filament presets default to the printer preset's. For a custom
         preset, `changes` lists the settings it changes in its parent.
         """
@@ -183,7 +185,7 @@ class _Tools:
             "--bed-type": bed_type,
         }
         chosen = [f"{name}={value}" for name, value in options.items() if value]
-        # Bambu Studio gets no longer than any other call waits.
+        # The slicer gets no longer than any other call waits.
         chosen.append(f"--slice-timeout={_WAIT_MAX_S:g}")
         return self.run("slice", *chosen, "--", _absolute(model))
 
