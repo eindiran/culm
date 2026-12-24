@@ -9,7 +9,6 @@ with [Bambu Studio](https://github.com/bambulab/BambuStudio), checks, starts and
 print jobs, saves camera frames, and notifies the user of what a job did. The printer runs
 in LAN Only mode with
 [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode).
-Tested against an H2S.
 
 ## Install
 
