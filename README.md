@@ -14,8 +14,8 @@ Tested against an H2S.
 ## Install
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
+uv tool install --python '>=3.12' --editable '.[mcp]'        # installs culm on PATH
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # development + tests
 pre-commit install
 ```
 
@@ -69,11 +69,13 @@ pre-commit install
 - `snapshot` does not verify the camera's certificate
   ([record](epistem/snapshot-skips-ffmpeg-certificate-check.md)).
 
-## MCP server
+## Agents
 
-`culm mcp` needs the `mcp` extra, which `.[dev]` includes. Each tool runs one command and
-returns its JSON document with `ok`, false where the command exits 1. Register it in
-Claude Code with `claude mcp add --scope user culm -- "$PWD/.venv/bin/culm" mcp`.
+`culm mcp` (requires the `mcp` extra) exposes each command as an MCP tool returning its
+JSON document with `ok` (false where the CLI exits 1). Both require `culm` on `PATH`:
+
+- Claude Code: `claude mcp add --scope user culm -- culm mcp`
+- Antigravity: `agy plugin install https://github.com/eindiran/culm`
 
 ## Other tools
 

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "culm": {
+      "command": "culm",
+      "args": [
+        "mcp"
+      ],
+      "timeoutSeconds": 360
+    }
+  }
+}

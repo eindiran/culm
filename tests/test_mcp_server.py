@@ -15,7 +15,7 @@ from mcp import Client
 from mcp.types import ImageContent, TextContent
 
 from culm import cli
-from culm.connection import PrinterError
+from culm.connection import DEFAULT_TIMEOUT_S, PrinterError
 from culm.mcp_server import build
 from culm.session import PrinterState
 from fakes import FakeSession, FakeTarget
@@ -189,6 +189,13 @@ def test_slice_model_gives_bambu_studio_no_longer_than_one_call_waits(
 
     _run(common, body)
     assert allowed == [MOST_ONE_CALL_WAITS_S]
+
+
+def test_antigravity_allows_a_call_longer_than_the_longest_wait() -> None:
+    plugin = Path(__file__).parents[1] / "mcp_config.json"
+    entry = json.loads(plugin.read_text(encoding="utf-8"))["mcpServers"]["culm"]
+    # Connecting to the printer comes on top of the wait.
+    assert entry["timeoutSeconds"] >= MOST_ONE_CALL_WAITS_S + 2 * DEFAULT_TIMEOUT_S
 
 
 def test_a_command_that_cannot_run_is_a_tool_error(common: list[str]) -> None:
