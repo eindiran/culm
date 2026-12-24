@@ -22,8 +22,8 @@ from pydantic import Field
 from culm import cli
 from culm.connection import PrinterError
 
-# Longest one tool call waits for a job (seconds). Assumed to be under the clients' tool
-# timeouts: epistem/mcp-wait-cap-under-client-timeout.md
+# Longest one tool call waits for a job (seconds). Clients must allow more per call, which
+# mcp_config.json sets for Antigravity: epistem/mcp-wait-cap-under-client-timeout.md
 _WAIT_MAX_S = 300.0
 _INSTRUCTIONS = """\
 Drives a Bambu Lab printer on the LAN with the commands of the culm CLI. File arguments

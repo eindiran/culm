@@ -1,0 +1,17 @@
+{
+  "name": "culm",
+  "displayName": "culm",
+  "description": "Drive a Bambu Lab 3D printer on the LAN: slice STL/3MF models with Bambu Studio, check and start prints, monitor jobs, and capture camera snapshots.",
+  "author": {
+    "name": "eindiran",
+    "url": "https://github.com/eindiran"
+  },
+  "homepage": "https://github.com/eindiran/culm",
+  "repository": "https://github.com/eindiran/culm",
+  "logo": "logo.svg",
+  "suggestedPrompts": [
+    "Check the printer status, loaded filament, and take a camera snapshot of the bed",
+    "Slice this STL model and check whether the printer is ready to print it",
+    "List files on the printer's USB drive and check current job progress"
+  ]
+}
