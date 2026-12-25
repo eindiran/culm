@@ -1,16 +1,17 @@
 ---
 name: culm
 description: >-
-  Print on a Bambu Lab or Klipper 3D printer over the LAN with the culm MCP tools: slice
-  STL or 3MF models, check the printer, look at the bed through the camera, start and
-  follow prints, control the running job, and manage the files stored on the printer.
+  Print on a Bambu Lab, Klipper or RepRapFirmware 3D printer over the LAN with the culm MCP
+  tools: slice STL or 3MF models, check the printer, look at the bed through the camera,
+  start and follow prints, control the running job, and manage the files stored on the
+  printer.
 ---
 
 # culm
 
 Use the `culm` MCP tools; each describes its own arguments. Do not run `culm` in the
 terminal: the sandbox can block the LAN and `~/.config/culm/`. `printer_status` names the
-printer and its `backend`, `bambu` or `klipper`.
+printer and its `backend`, `bambu`, `klipper` or `rrf`.
 
 ## Printing
 
@@ -21,8 +22,8 @@ printer and its `backend`, `bambu` or `klipper`.
    user; for `bambu`, they have to set it on the printer's screen. Never assume PLA or any
    other material.
 2. Run `slice_model` with a `filament` preset for that material, then `check_file` and
-   `snapshot`. For `klipper` without a `material` on record, pass what the user said as
-   `loaded_filament` to `check_file` and `print_file`.
+   `snapshot`. For `klipper` without a `material` on record, and always for `rrf`,
+   pass what the user said as `loaded_filament` to `check_file` and `print_file`.
 3. Tell the user the model, print time, filament type and weight, the slot it prints from,
    nozzle and bed temperatures, build plate, any `warnings`, and what a custom preset
    changes. Ask whether that filament is loaded, whether the bed is clear, and whether to
@@ -35,8 +36,8 @@ printer and its `backend`, `bambu` or `klipper`.
    and the job before had the same name, first call `printer_status` until `idle` is false.
    Take a `snapshot` a few minutes in, to see the first layers, and one when the job ends.
    Then report the final state, and that you saw the part only through the camera.
-6. When the user wants the first layer checked on a `klipper` printer, call `pause_job` with
-   `after_layer` 1 and the `job` right after `print_file`, again while `timed_out` is true.
+6. When the user wants the first layer checked on a `klipper` or `rrf` printer, call
+   `pause_job` with `after_layer` 1 and the `job` right after `print_file`, again while `timed_out` is true.
    Take a `snapshot` and show it to the user. Resume the job once they say the layer is good.
 
 ## Slicing
@@ -61,7 +62,7 @@ printer and its `backend`, `bambu` or `klipper`.
 | The printer is not idle | Wait for the job, or ask the user |
 | A health message, a print error, or Klipper is not ready | Report its text to the user |
 | Another printer model, nozzle or filament | Slice again with presets that match `printer_status` |
-| The printer does not report the filament | Ask the user. `bambu`: they set it on the printer's screen. `klipper`: pass `loaded_filament` |
+| The printer does not report the filament | Ask the user. `bambu`: they set it on the printer's screen. `klipper`, `rrf`: pass `loaded_filament` |
 | Incomplete presets, or a checksum mismatch | Slice again. Do not edit the sliced file |
 | A limit | Tell the user the job's time and weight, and the limit |
 | No storage | `bambu`: ask the user to insert a USB drive |
@@ -99,5 +100,7 @@ Say which one is needed and wait:
   printer, and `machine` under `[slicer]`.
 - `klipper`: `machine` and `bed_type` in the printer's table, and access to Moonraker: this
   machine in its `trusted_clients`, or `api_key_file` in the printer's table.
+- `rrf`: `machine` and `bed_type` in the printer's table, and `password_file` for a board that
+  has a password. culm has no camera there: ask the user to look at the bed and the print.
 - To slice with OrcaSlicer: `orca_profiles` under `[slicer]`, with the path of
   `resources/profiles` in a checkout of its source at the app's version.

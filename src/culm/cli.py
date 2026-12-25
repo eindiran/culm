@@ -51,9 +51,10 @@ if TYPE_CHECKING:
 HOST_VARIABLE = "CULM_HOST"
 PRINTER_VARIABLE = "CULM_PRINTER"
 _DESCRIPTION = """\
-Drive a 3D printer on the LAN, a Bambu Lab printer or a Klipper printer behind Moonraker:
-check a sliced file against the printer, start and follow the print, and look at the bed
-through the camera. It also slices the model, with Bambu Studio or OrcaSlicer.
+Drive a 3D printer on the LAN, a Bambu Lab printer, a Klipper printer behind Moonraker or
+a RepRapFirmware printer: check a sliced file against the printer, start and follow the
+print, and look at the bed through the camera. It also slices the model, with Bambu Studio
+or OrcaSlicer.
 """
 _EPILOG = """\
 A print, from a model to the finished part:
@@ -739,7 +740,7 @@ def _add_printer_arguments(parser: argparse.ArgumentParser) -> None:
         required=True,
         choices=sorted(BACKENDS),
         help="what the printer runs: bambu for a Bambu Lab printer in LAN Only mode, "
-        "klipper for Klipper behind Moonraker",
+        "klipper for Klipper behind Moonraker, rrf for RepRapFirmware on a Duet or similar board",
     )
     parser.add_argument(
         "--default", action="store_true", help="make this the printer a command acts on"
@@ -848,7 +849,7 @@ def _parser(
             "--slicer",
             choices=SLICERS,
             help="Bambu Studio or OrcaSlicer (default: for a Bambu printer the config's "
-            "bambu_slicer, or else studio; for a Klipper printer orca, the only one)",
+            "bambu_slicer, or else studio; for any other printer orca, the only one)",
         )
 
     add("printers", printers_command, "List the printers of the config.", local=True)
@@ -867,7 +868,7 @@ def _parser(
         job_parser.add_argument(
             "file",
             type=Path,
-            help="a sliced file: .gcode.3mf for a Bambu printer, .gcode for Klipper",
+            help="a sliced file: .gcode.3mf for a Bambu printer, .gcode for any other",
         )
         job_parser.add_argument(
             "--plate",

@@ -24,6 +24,15 @@ process = "0.20mm Standard @Voron"     # default: the printer preset's
 filament = "Generic ABS @System"       # for a slice that names none
 bed_type = "Textured PEI Plate"
 
+[printers.troodon]
+backend = "rrf"             # RepRapFirmware 2 or 3 on a board in standalone mode
+host = "troodon.example"
+port = 80
+password_file = "~/.config/culm/troodon_password"   # for a board with a password (M551)
+model = "Troodon 2.0 - RRF"            # this and the presets as for klipper
+machine = "Troodon 2.0 RRF 0.4 nozzle"
+bed_type = "Textured PEI Plate"        # the Troodon preset names no default
+
 [limits]                    # no limit applies until a key is set
 max_print_minutes = 360
 max_filament_grams = 300

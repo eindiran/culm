@@ -76,7 +76,7 @@ class PresetChoice:
 class SlicerSettings:
     """
     The `[slicer]` table of the config: where the slicers are, and the presets for a
-    Bambu printer. A Klipper printer names its presets in its own table.
+    Bambu printer. Any other printer names its presets in its own table.
 
     The paths default to those of this platform's `culm.apps.Layout`.
     """
