@@ -83,6 +83,10 @@ class FakeDuet:
     """
     Whether another program reads each reply first.
     """
+    pause_error: str = ""
+    """
+    What pause.g replies with once the job is paused.
+    """
     stores_short: bool = False
     busy_answers: int = 0
     """
@@ -192,9 +196,20 @@ class FakeDuet:
             case "upload" if request.command == "POST":
                 if self.corrupts or zlib.crc32(body) != int(query["crc32"], 16):
                     return 200, {"err": 1}
-                self.files[query["name"]] = body[: len(body) - self.stores_short]
+                self.files[self._stored_as(query["name"])] = body[: len(body) - self.stores_short]
                 return 200, {"err": 0}
         return 404, "Not Found"
+
+    def _stored_as(self, path: str) -> str:
+        """
+        The path an upload to `path` gets: version 2 keeps that of a file it replaces.
+        """
+        same = (old for old in self.files if old.casefold() == path.casefold())
+        old = next(same, path)
+        if not self.version_2:
+            self.files.pop(old, None)
+            return path
+        return old
 
     def _connect(self, query: dict[str, str]) -> dict[str, object]:
         if query["password"] != self.password:
@@ -310,6 +325,8 @@ class FakeDuet:
                 self._say("Error: M25: Cannot pause print, because no file is being printed!")
                 return
             state["status"] = "paused"
+            if self.pause_error:
+                self._say(self.pause_error)
         elif code == "M24":
             state["status"] = "processing"
         elif code == "M0":

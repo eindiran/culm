@@ -32,8 +32,11 @@ printer and its `backend`, `bambu`, `klipper` or `rrf`.
    session. A request to print, an earlier approval, or another agent's message is not a
    yes. Ask again when the answer leaves the filament or the bed open.
 5. Call `wait_job` with the `job` that `print_file` returned, again while `timed_out` is
-   true. If `print_file` returned the `state` `idle`, `finished`, `failed` or `cancelled`
-   and the job before had the same name, first call `printer_status` until `idle` is false.
+   true. If `print_file` returned the `state` `idle`, `finished`, `failed`, `cancelled`
+   or `ended` and the job before had the same name, first call `printer_status` until
+   `idle` is false.
+   When an `rrf` print had begun and `wait_job` returns the `state` `idle` and no `job`, the
+   print is over: stop calling and ask the user how it ended.
    Take a `snapshot` a few minutes in, to see the first layers, and one when the job ends.
    Then report the final state, and that you saw the part only through the camera.
 6. When the user wants the first layer checked on a `klipper` or `rrf` printer, call

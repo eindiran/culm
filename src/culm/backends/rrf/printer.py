@@ -168,17 +168,29 @@ class RrfLink(Link):
         return job_name(_table(self._part("job").get("file")).get("fileName"))
 
     def _state(self) -> JobState | None:
-        word, job = self._word(), self._part("job")
+        word = self._word()
         if word is None:
             return None
         if word == _HALTED:
             return JobState.FAILED
-        if word in (_IDLE, _OFF):
-            duration = number(job.get("lastDuration"))
-            if not job.get("lastFileName") or duration is None:
-                return JobState.IDLE
-            return JobState.FINISHED if duration else JobState.CANCELLED
-        return _STATES.get(word, JobState.BUSY)
+        if word in _STATES:
+            return _STATES[word]
+        if word not in (_IDLE, _OFF) and self._running():
+            return JobState.BUSY
+        # The firmware is also busy when it moves or runs a macro beside a job.
+        return self._last_state()
+
+    def _last_state(self) -> JobState:
+        """
+        How the last job ended. Idle when there was none, or the power went off during it.
+        """
+        job = self._part("job")
+        if not job.get("lastFileName"):
+            return JobState.IDLE
+        duration = number(job.get("lastDuration"))
+        if duration is None:
+            return JobState.IDLE if self._word() == _OFF else JobState.ENDED
+        return JobState.FINISHED if duration else JobState.CANCELLED
 
     def _heater(self, index: object) -> tuple[float | None, float | None]:
         """
@@ -276,7 +288,7 @@ class RrfLink(Link):
         """
         problems = sorted(self._complaints())
         status = self.status
-        if not status.idle:
+        if not status.idle or self._word() not in (_IDLE, _OFF, _HALTED):
             problems.append(f"the printer is not idle: its state is {status.printer_state}")
         return problems
 
@@ -313,8 +325,12 @@ class RrfLink(Link):
 
     def _command(self, code: str, reached: Callable[[], bool]) -> Reply:
         """
-        Send `code` and wait until `reached()` holds or the firmware replies with an error.
+        Send `code` and wait until `reached()` holds or the firmware refuses the code.
+
+        The reply is not accepted when `reached()` does not hold in time. A macro that `code`
+        runs can reply with errors of its own, which refuse nothing.
         """
+        refusal = re.compile(rf"Error: {code.split(maxsplit=1)[0]}\b")
         before = self._replies()
         answer = self._api.request("/rr_gcode", {"gcode": code})
         if answer.get("err"):
@@ -325,7 +341,7 @@ class RrfLink(Link):
             if count != before:
                 before = count
                 text = " ".join(self._source.reply().split())
-                if text.startswith("Error"):
+                if refusal.search(text):
                     return Reply(False, text, {"reply": text})
             self._poll()
             word = self._word()
@@ -333,7 +349,7 @@ class RrfLink(Link):
                 return Reply(True, f"sent {code}, and the printer is {word}", {"state": word})
             if time.monotonic() >= deadline:
                 detail = f"sent {code}, and the printer has not left the state {word} yet"
-                return Reply(True, detail, {"state": word})
+                return Reply(False, detail, {"state": word})
             time.sleep(POLL_COMMAND_S)
 
     def start(self, name: str, job: Job) -> Started:
@@ -349,8 +365,14 @@ class RrfLink(Link):
     def pause(self) -> Reply:
         """
         Pause the job: the firmware runs pause.g.
+
+        The firmware puts the pause off until a macro that the job runs has ended.
         """
-        return self._command("M25", lambda: self.status.state is JobState.PAUSED)
+        reply = self._command("M25", lambda: self.status.state is JobState.PAUSED)
+        if not reply.accepted and "state" in reply.raw:
+            detail = f"{reply.detail}: it may still pause once the macro it runs has ended"
+            return dataclasses.replace(reply, detail=detail)
+        return reply
 
     def layer_done(self, layer: int) -> bool:
         """
@@ -372,7 +394,7 @@ class RrfLink(Link):
         if self.status.state is not JobState.PAUSED:
             # M24 would start the file that was selected last.
             return Reply(False, f"not sent: the printer is {self._word()}, not paused")
-        return self._command("M24", lambda: self._word() == "processing")
+        return self._command("M24", lambda: self._word() in ("resuming", "processing"))
 
     def stop(self) -> Reply:
         """
@@ -388,9 +410,7 @@ class RrfLink(Link):
         if self.status.state is not JobState.PAUSED:
             paused = self.pause()
             if not paused.accepted:
-                return paused
-            if self.status.state is not JobState.PAUSED:
-                detail = f"not stopped: only a paused job can be, and {paused.detail}"
+                detail = f"not stopped: {paused.detail}. Stop it again once it is paused"
                 return Reply(False, detail, paused.raw)
         return self._command("M0", lambda: self.status.idle)
 
@@ -503,7 +523,12 @@ class RrfPrinter(Printer):
         target = f"{_ROOT}/{self.upload_name(name)}"
         with self.api() as api:
             size = api.upload(local, target)
-            stored = [e.get("size") for e in _listed(api, _ROOT) if e.get("name") == name]
+            # RepRapFirmware 2 keeps the case of the name of a file that it replaces.
+            stored = [
+                entry.get("size")
+                for entry in _listed(api, _ROOT)
+                if str(entry.get("name")).casefold() == name.casefold()
+            ]
         if stored != [size]:
             found = f"{stored[0]} bytes" if stored else "not"
             raise PrinterError(f"{name} is {found} on the printer, {size} bytes locally")

@@ -5,6 +5,7 @@ interface that answers as the firmware's documentation and source describe.
 
 import os
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from culm.backends.rrf import legacy as legacy_module
 from culm.backends.rrf import printer as printer_module
 from culm.backends.rrf.printer import RrfPrinter, job_name, quoted
 from culm.errors import PrinterError
+from culm.watcher import Kind, Tracker
 from rrf_fake import ROOT, FakeDuet
 
 SUMMARY = """\
@@ -130,9 +132,23 @@ def test_the_time_left_is_the_firmwares_when_the_file_has_no_m73(duet: FakeDuet)
 def test_each_state_of_the_firmware_has_one_of_culms(
     duet: FakeDuet, word: str, state: JobState
 ) -> None:
-    duet.model["state"]["status"] = word
+    duet.print_file(CUBE, word)
     with rrf(duet).link() as link:
         assert link.status.state is state
+
+
+def test_a_printer_that_moves_without_a_job_has_no_job_and_takes_none(either: FakeDuet) -> None:
+    duet, tracker = either, Tracker()
+    duet.print_file(CUBE)
+    with rrf(duet).link() as link:
+        duet.end(1234)
+        for word in ("idle", "busy", "idle"):
+            duet.model["state"]["status"] = word
+            link.refresh()
+            assert link.status.state is JobState.FINISHED
+            assert tracker.observe(link.status, datetime.now(UTC)) == []
+            refusals = [] if word == "idle" else ["the printer is not idle: its state is busy"]
+            assert link.problems() == refusals
 
 
 def test_the_duration_of_the_last_job_says_how_it_ended(duet: FakeDuet) -> None:
@@ -273,6 +289,16 @@ def test_an_upload_arrives_whole_or_is_an_error(duet: FakeDuet, tmp_path: Path) 
         printer.upload(local, "part.gcode.3mf")
 
 
+def test_an_upload_can_replace_a_file_whose_name_differs_in_case(
+    either: FakeDuet, gcode: Path
+) -> None:
+    duet = either
+    duet.files[f"{ROOT}Cube.gcode"] = b"G28"
+    content = gcode.read_bytes()
+    assert rrf(duet).upload(gcode, gcode.name) == StoredFile("cube.gcode", len(content))
+    assert list(duet.files.values()) == [content]
+
+
 def test_a_job_is_started_paused_resumed_and_stopped(
     either: FakeDuet, duet: FakeDuet, gcode: Path, config: Callable[..., str]
 ) -> None:
@@ -306,7 +332,35 @@ def test_a_job_that_does_not_pause_is_not_reported_as_stopped(
         reply = link.stop()
     assert not reply.accepted
     assert "has not left the state processing" in reply.detail
+    assert "Stop it again once it is paused" in reply.detail
     assert duet.codes == ["M25"]
+
+
+def test_a_command_without_effect_is_not_reported_as_done(
+    either: FakeDuet, gcode: Path, config: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    duet = either
+    monkeypatch.setattr(printer_module, "_MACRO_TIMEOUT_S", 0.05)
+    duet.ignores = {"M32", "M25"}
+    brief = "--timeout=0.1"
+    started = cli.run(["print", str(gcode), "--user-approved", PLA, brief, config()])
+    assert (started.code, started.document["started"]) == (1, False)
+    duet.print_file(CUBE)
+    duet.model["job"]["layer"] = 2
+    paused = cli.run(["pause", "--after-layer=1", brief, config()])
+    assert (paused.code, paused.document["paused"]) == (1, False)
+    assert "it may still pause" in paused.lines[0]
+
+
+def test_an_error_in_the_pause_macro_does_not_keep_a_job_from_being_stopped(
+    either: FakeDuet,
+) -> None:
+    duet = either
+    duet.pause_error = "Error: M106: Fan number 1 is disabled"
+    duet.print_file(CUBE)
+    with rrf(duet).link() as link:
+        assert link.stop().accepted
+    assert duet.codes == ["M25", "M0"]
 
 
 def test_a_printer_without_a_job_is_sent_nothing_to_stop_or_resume(duet: FakeDuet) -> None:
@@ -444,6 +498,21 @@ def test_version_2_says_how_a_job_ended_only_while_it_is_followed(duet: FakeDuet
     with rrf(duet).link() as link:
         duet.end(3700)
         link.refresh()
-        assert (link.status.state, link.status.job) == (JobState.IDLE, "cube.gcode")
+        assert (link.status.state, link.status.job) == (JobState.ENDED, "cube.gcode")
     with rrf(duet).link() as link:
         assert (link.status.state, link.status.job) == (JobState.IDLE, None)
+
+
+def test_an_end_that_version_2_does_not_explain_is_not_reported_as_a_failure(
+    duet: FakeDuet,
+) -> None:
+    duet.version_2 = True
+    tracker = Tracker()
+    duet.print_file(CUBE)
+    with rrf(duet).link() as link:
+        tracker.observe(link.status, datetime.now(UTC))
+        duet.forgets_replies = True
+        duet.end(3700)
+        link.refresh()
+        [event] = tracker.observe(link.status, datetime.now(UTC))
+    assert (event.kind, event.title) == (Kind.JOB_ENDED, "Print ended: cube.gcode")

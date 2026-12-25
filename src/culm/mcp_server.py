@@ -44,15 +44,15 @@ nozzle and bed temperatures, the build plate and any warnings, and asked whether
 clear. The printer cannot tell whether it is. Ask again when the answer leaves the filament
 or the bed open. Then call wait_job with the job that
 print_file returned, again while its timed_out is true. wait_job goes by the job's name
-alone: if print_file's state is still idle, finished, failed or cancelled and the job
+alone: if print_file's state is still idle, finished, failed, cancelled or ended and the job
 before had the same name, call printer_status until idle is false first.
 
-state is one of idle, preparing, printing, paused, finished, failed, cancelled and busy;
-printer_state is the printer's own word for it. Every result has ok. It is false when a
-check found a problem, the printer refused, or a job did not end as finished; problems,
-reply or state say why. printer_status is ok whenever the printer answered: its problems
-say whether it can take a job. pause_job, resume_job and stop_job act on the printer's
-current job, whoever started it.
+state is one of idle, preparing, printing, paused, finished, failed, cancelled, ended (the
+printer did not say how) and busy; printer_state is the printer's own word for it. Every
+result has ok. It is false when a check found a problem, the printer refused, or a job did
+not end as finished; problems, reply or state say why. printer_status is ok whenever the
+printer answered: its problems say whether it can take a job. pause_job, resume_job and
+stop_job act on the printer's current job, whoever started it.
 
 Take a snapshot a few minutes into a print and one at its end. Stop a job you started when
 one shows that the print has failed, and tell the user. Leave a job the user started alone
@@ -299,7 +299,9 @@ class _Tools:
         `changes`, each change of state, stage, layer and error seen meanwhile with its time.
         `ok` is true only when the job ended as finished. While `timed_out` is true the job is
         not over: call again. With `job`, an idle printer whose job has another name has not
-        begun yet and counts as not over.
+        begun yet and counts as not over. An `rrf` printer can forget a job that has ended: when
+        the job had begun and the result has `state` idle and no `job`, stop calling and ask the
+        user how the print ended.
         """
         named = [f"--job={job}"] if job else []
         return self.run("watch", f"--minutes={timeout_s / 60}", *named)
