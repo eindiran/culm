@@ -126,8 +126,7 @@ class Status:
         """
         `layer N of M`, or None for a job that reports no layers or has not begun to print.
 
-        A Bambu job that is preparing still reports the layer the job before it ended on:
-        epistem/h2s-preparing-reports-last-jobs-layer.md.
+        A Bambu job that is preparing still reports the layer the job before it ended on.
         """
         if not self.layers or self.state is JobState.PREPARING:
             return None

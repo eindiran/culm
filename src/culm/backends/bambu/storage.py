@@ -2,7 +2,7 @@
 The printer's file storage, reached over FTPS on port 990.
 
 The server speaks FTP over implicit TLS and serves the USB drive in the printer. With no
-drive inserted it has nowhere to write: epistem/h2s-ftps-root-empty-without-usb.md.
+drive inserted it has nowhere to write.
 """
 
 from __future__ import annotations
@@ -143,7 +143,7 @@ class Storage:
         try:
             with local.open("rb") as source:
                 # storbinary ends the data connection with a TLS shutdown, which the
-                # server requires: epistem/h2s-ftps-upload-with-usb-drive.md
+                # server requires.
                 self._ftp.storbinary(f"STOR /{name}", source)
             size = self._ftp.size(f"/{name}")
         except ftplib.error_perm as e:

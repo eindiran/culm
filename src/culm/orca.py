@@ -1,11 +1,10 @@
 """
 Slicing with OrcaSlicer's command line, with the presets merged as `culm.presets`
 describes: into a `.gcode` for a Klipper printer, and into a `.gcode.3mf` for a Bambu
-printer, laid out as Bambu Studio's: epistem/orcaslicer-cli-slice-for-bambu.md.
+printer, laid out as Bambu Studio's.
 
 OrcaSlicer's app no longer holds its presets as JSON files, so they are read from a
-checkout of its source, and the command line needs the build plate named:
-epistem/orcaslicer-cli-slice-for-klipper.md.
+checkout of its source, and the command line needs the build plate named.
 """
 
 from __future__ import annotations
@@ -47,7 +46,7 @@ _SLICED = "plate_1.gcode"
 # The name culm gives the 3MF that holds the G-code.
 _SLICED_3MF = "plate.gcode.3mf"
 # A warning that OrcaSlicer's own PLA and PETG presets raise in every slice, and Bambu
-# Studio's do not: epistem/orcaslicer-cli-slice-for-bambu.md
+# Studio's do not.
 _ROUTINE_WARNING = "bed_temperature_too_high_than_filament"
 # What the other warnings in a sliced 3MF mean, where their name does not say it.
 _WARNINGS = {

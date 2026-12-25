@@ -3,7 +3,7 @@ Notifications to the user's phone through an ntfy server.
 
 A notification is one HTTP request to `server/topic`: https://docs.ntfy.sh/publish/.
 Anyone who knows a topic on the hosted ntfy.sh can read and write it, so the topic is
-kept in a file: epistem/watcher-notifies-through-ntfy.md.
+kept in a file.
 """
 
 from __future__ import annotations

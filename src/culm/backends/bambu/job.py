@@ -27,11 +27,9 @@ if TYPE_CHECKING:
     from culm.backends.bambu.session import PrinterState
     from culm.filament import Filament
 
-# Bit of the status report's `fun` value that says commands must be signed:
-# epistem/h2s-signature-required-flag.md
+# Bit of the status report's `fun` value that says commands must be signed.
 _SIGNATURE_REQUIRED = 0x20000000
-# How the start G-code begins when the slicer got presets without their parents:
-# epistem/studio-cli-ignores-preset-inheritance.md
+# How the start G-code begins when the slicer got presets without their parents.
 _GENERIC_START_GCODE = "G28 ; home all axes"
 # How much of the G-code is read at a time.
 CHUNK_BYTES = 1 << 20
@@ -331,7 +329,7 @@ def project_file_request(name: str, plate: int) -> dict[str, object]:
     The `print` fields that start plate `plate` of the file `name` in the storage root.
 
     The filament is the external spool and bed leveling is on. An H2S accepted this
-    request: epistem/h2s-project-file-request.md.
+    request.
     """
     return {
         "sequence_id": "20000",

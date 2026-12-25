@@ -142,8 +142,7 @@ def project_file(name: str, plate: int) -> dict[str, object]:
     """
     The request that prints plate `plate` of a .gcode.3mf in the storage root.
 
-    The filament is the external spool, and bed leveling is on. The field set is the one
-    in epistem/h2s-project-file-request.md.
+    The filament is the external spool, and bed leveling is on.
     """
     return {
         "print": {

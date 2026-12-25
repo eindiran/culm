@@ -21,7 +21,7 @@ MQTT_PORT = 8883
 USERNAME = "bblp"
 DEFAULT_ACCESS_CODE_FILE = Path("~/.config/culm/access_code")
 # The CA certificates that sign printer certificates, which Bambu Studio and OrcaSlicer
-# both ship: epistem/python-context-for-printer-certificate.md
+# both ship.
 _CA_FILES = tuple(
     layout.app / layout.resources / "cert" / "printer.cer"
     for layout in (apps.studio(), apps.orca())
@@ -36,10 +36,10 @@ def build_tls_context(ca_file: Path) -> ssl.SSLContext:
     The certificate's name is not checked: `read_serial` returns it for the caller to
     compare.
     """
-    # ssl.create_default_context() rejects Bambu's CA:
-    # epistem/python-context-for-printer-certificate.md
+    # ssl.create_default_context() rejects Bambu's CA, which has no key usage extension.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    # epistem/printer-certificate-name-unmatched.md
+    # The certificate names the printer's serial number, and only as its common name, which
+    # Python does not match.
     context.check_hostname = False
     try:
         context.load_verify_locations(cafile=ca_file)

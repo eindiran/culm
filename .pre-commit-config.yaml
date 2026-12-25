@@ -37,9 +37,3 @@ repos:
         entry: hadolint
         language: system
         files: (^|/)Dockerfile$
-      - id: epistem-check
-        name: epistem check
-        entry: epistem check --staged
-        language: system
-        pass_filenames: false
-        always_run: true

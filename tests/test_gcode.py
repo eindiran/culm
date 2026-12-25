@@ -10,8 +10,8 @@ from culm.backends.klipper.gcode import GcodeJob, read_gcode
 from culm.errors import PrinterError
 
 MOVES = "G28\nG1 X10 Y10 E1\n"
-# The first lines of a Bambu Studio G-code (epistem/bambu-studio-gcode-header-lines.md) and
-# the settings that are read, which stand among several hundred others.
+# The first lines of a Bambu Studio G-code and the settings that are read, which stand among
+# several hundred others.
 BAMBU_STUDIO = """\
 ; HEADER_BLOCK_START
 ; BambuStudio 02.09.01.70

@@ -2,8 +2,7 @@
 Slicing with Bambu Studio's command line, with the presets merged as `culm.presets`
 describes.
 
-The command line takes Cool Plate as the build plate unless it is told another:
-epistem/studio-cli-slice-defaults.md.
+The command line takes Cool Plate as the build plate unless it is told another.
 """
 
 from __future__ import annotations

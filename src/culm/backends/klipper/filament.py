@@ -6,7 +6,7 @@ Moonraker is asked for:
 https://moonraker.readthedocs.io/en/latest/external_api/integrations/#spoolman
 
 A job on a printer with Happy Hare prints with the gate that its tool-to-gate map gives for
-each tool the file selects: epistem/happy-hare-gate-for-a-tool.md
+each tool the file selects.
 """
 
 from __future__ import annotations

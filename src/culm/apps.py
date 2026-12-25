@@ -1,10 +1,8 @@
 """
 Where Bambu Studio and OrcaSlicer are installed, by platform.
 
-A layout is known for macOS and for Windows. The Windows ones are not from an install:
-epistem/bambu-studio-install-layout-on-windows.md and
-epistem/orcaslicer-install-layout-on-windows.md. Any other platform gets the macOS
-layout, so `culm slice` finds no slicer there.
+A layout is known for macOS and for Windows. Any other platform gets the macOS layout, so
+`culm slice` finds no slicer there.
 """
 
 from __future__ import annotations

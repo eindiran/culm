@@ -96,7 +96,7 @@ POLL_IDLE_S = 5.0
 # macros before they answer.
 _MACRO_TIMEOUT_S = 60.0
 # Time allowed for homing and leveling, which answer once they are done. It is shorter than
-# the longest call of an MCP client: epistem/mcp-wait-cap-under-client-timeout.md
+# the longest call of an MCP client.
 _MOTION_TIMEOUT_S = 270.0
 _AXES = frozenset("xyz")
 # The command that levels the printer, by the section of printer.cfg that it needs.
@@ -264,7 +264,7 @@ class KlipperLink(Link):
         progress = number(display.get("progress"))
         read = number(self._object("virtual_sdcard").get("progress"))
         # A job that has just begun still shows the progress the job before it ended on,
-        # until its first M73: epistem/klipper-backend-run-against-virtual-printer.md
+        # until its first M73.
         if progress is None or (read is not None and read < _LEAST_PROGRESS):
             progress = read
         layer_info = _table(stats.get("info"))
@@ -437,7 +437,7 @@ class KlipperLink(Link):
         Whether Klipper has read the job's file past the end of layer `layer`.
 
         Klipper knows the layer only from a slicer that sends it, so the end is looked up in
-        the file on the printer: epistem/klipper-pause-after-layer-lags-a-move.md
+        the file on the printer.
         """
         status = self.status
         if status.state is not JobState.PRINTING or not status.job:
@@ -551,7 +551,7 @@ class KlipperLink(Link):
         The commands and macros the printer has. Empty when Klipper does not say.
 
         An older Klipper lists only those with a help text, which nearly all have whose name
-        is a word: epistem/klipper-lists-commands-by-version.md
+        is a word.
         """
         if self._klippy()[0] != _READY:
             # Klipper then lists the few commands that work in that state.
