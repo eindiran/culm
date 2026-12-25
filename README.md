@@ -3,8 +3,11 @@
 <img src="logo.svg" alt="A bamboo culm with a smiling face" width="96" align="right">
 
 `culm` drives a 3D printer over the LAN: it slices models, checks, starts and follows print
-jobs, saves camera frames, and notifies the user of what a job did. Each printer has a
-backend:
+jobs, saves camera frames, and notifies the user of what a job did.
+
+The goal is to provide agentic control over printers in your homelab, with both a CLI and an MCP server.
+
+Backends:
 
 | Backend | Printer | Slicer |
 | --- | --- | --- |
