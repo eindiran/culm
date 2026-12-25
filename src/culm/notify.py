@@ -16,6 +16,8 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
+from culm.text import SETTINGS_ENCODING
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -71,9 +73,11 @@ def read_topic(path: Path) -> str | None:
     Raises NotifyError when the file holds something ntfy would not take as a topic.
     """
     try:
-        topic = path.read_text(encoding="utf-8").strip()
+        topic = path.read_text(encoding=SETTINGS_ENCODING).strip()
     except FileNotFoundError:
         return None
+    except UnicodeError as e:
+        raise NotifyError(f"{path} is not UTF-8 text") from e
     except OSError as e:
         raise NotifyError(f"cannot read {path}: {e}") from e
     if not _TOPIC.fullmatch(topic):

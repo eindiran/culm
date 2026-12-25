@@ -9,7 +9,9 @@ import ssl
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from culm import apps
 from culm.errors import PrinterError
+from culm.text import SETTINGS_ENCODING
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -20,7 +22,8 @@ USERNAME = "bblp"
 DEFAULT_ACCESS_CODE_FILE = Path("~/.config/culm/access_code")
 # Bambu Studio's copy of the CA certificates that sign printer certificates:
 # epistem/python-context-for-printer-certificate.md
-DEFAULT_CA_FILE = Path("/Applications/BambuStudio.app/Contents/Resources/cert/printer.cer")
+_STUDIO = apps.studio()
+DEFAULT_CA_FILE = _STUDIO.app / _STUDIO.resources / "cert" / "printer.cer"
 
 
 def build_tls_context(ca_file: Path) -> ssl.SSLContext:
@@ -79,9 +82,11 @@ def read_access_code(path: Path) -> str:
     Access code from `path`, without surrounding whitespace.
     """
     try:
-        code = path.read_text(encoding="utf-8").strip()
+        code = path.read_text(encoding=SETTINGS_ENCODING).strip()
     except FileNotFoundError as e:
         raise PrinterError(f"no access code file at {path}") from e
+    except UnicodeError as e:
+        raise PrinterError(f"{path} is not UTF-8 text") from e
     except OSError as e:
         raise PrinterError(f"cannot read {path}: {e}") from e
     if not code:

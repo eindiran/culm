@@ -49,13 +49,13 @@ class OrcaSlicer:
     OrcaSlicer's command line with the presets to slice with.
     """
 
-    app: Path
+    executable: Path
     """
-    The `Contents` directory of the OrcaSlicer to run.
+    The OrcaSlicer binary to run.
     """
-    profiles: Path | None
+    profiles: Path
     """
-    Directory of the shipped presets as JSON files. None means the app's own.
+    Directory of the shipped presets as JSON files, with one directory per vendor.
     """
     saved_presets: Path
     """
@@ -64,15 +64,8 @@ class OrcaSlicer:
     choice: PresetChoice
     name: str = NAME
 
-    @property
-    def executable(self) -> Path:
-        """
-        The OrcaSlicer binary.
-        """
-        return self.app / "MacOS" / "OrcaSlicer"
-
     def _vendors(self) -> tuple[Path, ...]:
-        root = (self.profiles or self.app / "Resources" / "profiles").expanduser()
+        root = self.profiles.expanduser()
         # The directory also holds JSON files that index no vendor's presets.
         vendors = tuple(
             sorted(

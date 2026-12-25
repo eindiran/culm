@@ -17,21 +17,17 @@ import functools
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from culm import apps
 from culm.errors import PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 SLICE_TIMEOUT_S = 600.0
-DEFAULT_STUDIO_APP = Path("/Applications/BambuStudio.app/Contents")
-DEFAULT_ORCA_APP = Path("/Applications/OrcaSlicer.app/Contents")
-# Where each slicer keeps the presets its user saved, in one directory per account.
-DEFAULT_SAVED_PRESETS = Path("~/Library/Application Support/BambuStudio/user")
-DEFAULT_ORCA_SAVED_PRESETS = Path("~/Library/Application Support/OrcaSlicer/user")
 KINDS = ("machine", "process", "filament")
 # Keys that describe a preset file and are not settings of the preset that includes it.
 _TEMPLATE_META = frozenset({"name", "type", "from", "instantiation", "setting_id"})
@@ -80,27 +76,29 @@ class SlicerSettings:
     """
     The `[slicer]` table of the config: where the slicers are, and the presets for a
     Bambu printer. A Klipper printer names its presets in its own table.
+
+    The paths default to those of this platform's `culm.apps.Layout`.
     """
 
     choice: PresetChoice = PresetChoice()
-    studio_app: Path = DEFAULT_STUDIO_APP
+    studio_app: Path = field(default_factory=lambda: apps.studio().app)
     """
-    The `Contents` directory of Bambu Studio's app bundle.
+    Bambu Studio's app directory.
     """
-    saved_presets: Path = DEFAULT_SAVED_PRESETS
+    saved_presets: Path = field(default_factory=lambda: apps.studio().saved_presets)
     """
     Directory of the presets the user saved in Bambu Studio.
     """
-    orca_app: Path = DEFAULT_ORCA_APP
+    orca_app: Path = field(default_factory=lambda: apps.orca().app)
     """
-    The `Contents` directory of OrcaSlicer's app bundle.
+    OrcaSlicer's app directory.
     """
     orca_profiles: Path | None = None
     """
     Directory of OrcaSlicer's presets as JSON files: `resources/profiles` of a checkout
-    of its source at the app's version. None means the app's own `Resources/profiles`.
+    of its source at the app's version. None means the app's own.
     """
-    orca_saved_presets: Path = DEFAULT_ORCA_SAVED_PRESETS
+    orca_saved_presets: Path = field(default_factory=lambda: apps.orca().saved_presets)
     """
     Directory of the presets the user saved in OrcaSlicer.
     """

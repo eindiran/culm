@@ -39,6 +39,7 @@ from culm.errors import PrinterError
 from culm.filament import base_material
 from culm.notify import NotifyError, Ntfy, read_topic
 from culm.presets import KINDS, SLICE_TIMEOUT_S
+from culm.text import write_utf8
 from culm.watcher import EventLog, Watcher
 from culm.watcher import Settings as WatcherSettings
 
@@ -69,6 +70,11 @@ when the time of a watch ran out before the job ended.
 """
 # The exit status of a watch whose time ran out.
 _TIMED_OUT = 3
+# The signals that ask a watcher to stop. Only Windows has SIGBREAK, which Ctrl-Break and
+# a process that sends CTRL_BREAK_EVENT raise there, where SIGTERM never arrives.
+_STOP_SIGNALS = tuple(
+    getattr(signal, name) for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)
+)
 # The most any number on the command line may be. A wait of more seconds than a clock
 # can count raises OverflowError.
 _MOST = 1_000_000
@@ -386,7 +392,8 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
     if threading.current_thread() is threading.main_thread():
         # `docker stop` sends SIGTERM. The loop ends when it next looks, so the event it
         # is handling is still logged and sent.
-        signal.signal(signal.SIGTERM, lambda _signal, _frame: asked_to_stop.set())
+        for stop in _STOP_SIGNALS:
+            signal.signal(stop, lambda _signal, _frame: asked_to_stop.set())
     # Ctrl-C is how a run without --minutes ends at a terminal.
     with contextlib.suppress(KeyboardInterrupt):
         Watcher(printer, log, notifier, settings).run(
@@ -931,6 +938,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     arguments = sys.argv[1:] if argv is None else list(argv)
     as_json = "--json" in arguments
+    write_utf8()
     try:
         args = _parser(_RaisingParser).parse_args(arguments)
         logging.basicConfig(

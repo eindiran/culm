@@ -20,7 +20,7 @@ from culm.backends.bambu.slicer import StudioSlicer
 from culm.backends.base import DEFAULT_TIMEOUT_S
 from culm.errors import PrinterError
 from culm.mcp_server import build
-from fakes import FakeSession, FakeTarget
+from fakes import FakeSession, FakeTarget, toml_string
 
 FRAME = b"\xff\xd8 a camera frame"
 # The cap the server's docstring and its record name.
@@ -35,8 +35,8 @@ def common(tmp_path: Path) -> list[str]:
     (tmp_path / "access_code").write_text("12345678\n", encoding="utf-8")
     config = tmp_path / "config.toml"
     config.write_text(
-        f'host = "printer.test"\naccess_code_file = "{tmp_path / "access_code"}"\n'
-        f'[slicer]\nstudio_app = "{tmp_path / "No Studio.app"}"\n',
+        f'host = "printer.test"\naccess_code_file = {toml_string(tmp_path / "access_code")}\n'
+        f"[slicer]\nstudio_app = {toml_string(tmp_path / 'No Studio.app')}\n",
         encoding="utf-8",
     )
     return [f"--config={config}"]

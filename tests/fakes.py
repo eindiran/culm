@@ -1,8 +1,11 @@
 """
 Stand-ins for a Bambu printer's connections that record what a command did with them, and
-a printer that hands them out.
+a printer that hands them out. Also what several test modules need to fake a program and
+to write a config.
 """
 
+import json
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Self
@@ -12,6 +15,39 @@ from culm.backends.bambu.printer import BambuPrinter
 from culm.backends.bambu.session import PrinterState
 from culm.backends.base import Limits
 from culm.watcher import Settings
+
+
+def program_file(path: Path) -> Path:
+    """
+    The file to execute for the program that `fake_program` writes at `path`.
+    """
+    return path.with_suffix(".cmd") if sys.platform == "win32" else path
+
+
+def fake_program(path: Path, source: str) -> Path:
+    """
+    Write a program that runs the Python `source`, and return the file to execute.
+
+    The file is `path`, whose first line names this interpreter. Windows runs no file by
+    its first line, so there the file is a batch file that runs the script beside it.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    program = program_file(path)
+    if program == path:
+        path.write_text(f"#!{sys.executable}\n{source}", encoding="utf-8")
+        path.chmod(0o755)
+    else:
+        script = path.with_suffix(".py")
+        script.write_text(source, encoding="utf-8")
+        program.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+    return program
+
+
+def toml_string(path: Path) -> str:
+    """
+    `path` as a TOML string, with the backslashes of a Windows path escaped.
+    """
+    return json.dumps(str(path))
 
 
 @dataclass

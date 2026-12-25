@@ -41,9 +41,13 @@ class StudioSlicer:
     Bambu Studio's command line with the presets to slice with.
     """
 
-    app: Path
+    executable: Path
     """
-    The `Contents` directory of the Bambu Studio to run.
+    The Bambu Studio binary to run.
+    """
+    profiles: Path
+    """
+    Directory of the presets this Bambu Studio ships, with one directory per vendor.
     """
     saved_presets: Path
     """
@@ -52,18 +56,11 @@ class StudioSlicer:
     choice: PresetChoice
     name: str = NAME
 
-    @property
-    def executable(self) -> Path:
-        """
-        The Bambu Studio binary.
-        """
-        return self.app / "MacOS" / "BambuStudio"
-
     def library(self, machine: str | None = None) -> Library:
         """
         The presets this Bambu Studio ships for Bambu printers and the ones saved in it.
         """
-        return Library(NAME, (self.app / "Resources" / "profiles" / "BBL",), self.saved_presets)
+        return Library(NAME, (self.profiles / "BBL",), self.saved_presets)
 
     def slice(self, model: Path, output: Path, timeout_s: float = SLICE_TIMEOUT_S) -> SliceReport:
         """

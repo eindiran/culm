@@ -16,6 +16,7 @@ from culm.backends.klipper.moonraker import Moonraker
 from culm.backends.klipper.printer import KlipperPrinter, resolve_address
 from culm.errors import PrinterError
 from culm.watcher import EventLog, Settings, Watcher
+from fakes import toml_string
 from moonraker_fake import FRAME, FakeMoonraker
 
 PRUSA_SUMMARY = """\
@@ -55,7 +56,7 @@ def config(moonraker: FakeMoonraker, tmp_path: Path) -> Callable[..., str]:
         path.write_text(
             f'[printers.voron]\nbackend = "klipper"\nhost = "127.0.0.1"\n'
             f"port = {moonraker.port}\n{more}\n[limits]\n{limits}\n"
-            f'[watcher]\ndata_dir = "{tmp_path / "watcher"}"\n',
+            f"[watcher]\ndata_dir = {toml_string(tmp_path / 'watcher')}\n",
             encoding="utf-8",
         )
         return f"--config={path}"
