@@ -41,7 +41,8 @@ Klipper printer.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament, its
 nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
-clear. Then call wait_job with the job that
+clear. The printer cannot tell whether it is. Ask again when the answer leaves the filament
+or the bed open. Then call wait_job with the job that
 print_file returned, again while its timed_out is true. wait_job goes by the job's name
 alone: if print_file's state is still idle, finished, failed or cancelled and the job
 before had the same name, call printer_status until idle is false first.
@@ -52,6 +53,11 @@ check found a problem, the printer refused, or a job did not end as finished; pr
 reply or state say why. printer_status is ok whenever the printer answered: its problems
 say whether it can take a job. pause_job, resume_job and stop_job act on the printer's
 current job, whoever started it.
+
+Take a snapshot a few minutes into a print and one at its end. Stop a job you started when
+one shows that the print has failed, and tell the user. Leave a job the user started alone
+unless they ask. To get past a problem, slice again or ask the user: do not edit a sliced
+file or the limits in the config.
 
 home_printer and level_printer move the toolhead and the bed. Call them only when the user
 asked for it or said yes to it, and has said that the bed is clear.

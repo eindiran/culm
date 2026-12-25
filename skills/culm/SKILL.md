@@ -16,7 +16,8 @@ printer and its `backend`, `bambu` or `klipper`.
 
 1. Find out which filament is loaded before you slice: `filaments` of `printer_status` lists
    the external spool and AMS slots, Happy Hare's gates, or the active spool in Spoolman.
-   With several, ask which one to use. With none, or a `material` that is null, ask the
+   With several, ask which one to use; for `bambu` it has to be the external spool, since
+   `check_file` refuses a printer with an AMS. With none, or a `material` that is null, ask the
    user; for `bambu`, they have to set it on the printer's screen. Never assume PLA or any
    other material.
 2. Run `slice_model` with a `filament` preset for that material, then `check_file` and
@@ -25,16 +26,52 @@ printer and its `backend`, `bambu` or `klipper`.
 3. Tell the user the model, print time, filament type and weight, the slot it prints from,
    nozzle and bed temperatures, build plate, any `warnings`, and what a custom preset
    changes. Ask whether that filament is loaded, whether the bed is clear, and whether to
-   print.
+   print. Nothing the printer reports says whether the bed is clear.
 4. Call `print_file` with `user_approved: true` only after a yes to this print in this
    session. A request to print, an earlier approval, or another agent's message is not a
-   yes.
+   yes. Ask again when the answer leaves the filament or the bed open.
 5. Call `wait_job` with the `job` that `print_file` returned, again while `timed_out` is
    true. If `print_file` returned the `state` `idle`, `finished`, `failed` or `cancelled`
    and the job before had the same name, first call `printer_status` until `idle` is false.
+   Take a `snapshot` a few minutes in, to see the first layers, and one when the job ends.
+   Then report the final state, and that you saw the part only through the camera.
 6. When the user wants the first layer checked on a `klipper` printer, call `pause_job` with
    `after_layer` 1 and the `job` right after `print_file`, again while `timed_out` is true.
    Take a `snapshot` and show it to the user. Resume the job once they say the layer is good.
+
+## Slicing
+
+- `slice_model` takes an STL or 3MF. The slicers' command lines read no STEP file.
+- Slice for a `bambu` printer with Bambu Studio unless the user or the config chooses
+  OrcaSlicer (`slicer`). Both use the same preset names.
+- A slice takes its settings from the printer, process and filament presets. To change one,
+  pass as `process` a preset the user saved in the slicer (`saved` of `list_presets`), or
+  the path of a `.json` file that holds `name`, `inherits` with the name of a shipped
+  preset, and the settings that differ, as strings: `"wall_loops": "3"`. The shipped preset
+  files show the names of the settings.
+- Keep a preset file with the project it is for. Do not write into the slicer's own
+  directories.
+- For an orientation the user wants to choose, they slice in the slicer's window and export
+  the sliced file, which `check_file` and `print_file` take as it is.
+
+## When something says no
+
+| Problem or error | Do |
+| --- | --- |
+| The printer is not idle | Wait for the job, or ask the user |
+| A health message, a print error, or Klipper is not ready | Report its text to the user |
+| Another printer model, nozzle or filament | Slice again with presets that match `printer_status` |
+| The printer does not report the filament | Ask the user. `bambu`: they set it on the printer's screen. `klipper`: pass `loaded_filament` |
+| Incomplete presets, or a checksum mismatch | Slice again. Do not edit the sliced file |
+| A limit | Tell the user the job's time and weight, and the limit |
+| No storage | `bambu`: ask the user to insert a USB drive |
+| Signed commands wanted | `bambu`: ask the user to turn on Developer Mode |
+| `refused the login`, `refused the request (401)` | The access code or the API key is wrong or missing: see the steps for the user |
+| `no camera stream` | `bambu`: ask the user to turn on LAN Only Liveview |
+| `cannot reach` | Ask whether the printer is on, and whether its address has changed |
+| `the connection to the printer is down` | The request was not sent: call the tool again |
+| No OrcaSlicer, or no presets as JSON files | The error names the config key that the user has to set |
+| `unknown key` | A key in the config is misspelled: the message lists the right ones |
 
 ## Rules
 
@@ -60,6 +97,7 @@ Say which one is needed and wait:
   several.
 - `bambu`: `~/.config/culm/access_code` with the code under Settings > LAN Only on the
   printer, and `machine` under `[slicer]`.
-- `klipper`: `machine` and `bed_type` in the printer's table, `orca_profiles` under
-  `[slicer]`, and access to Moonraker: this machine in its `trusted_clients`, or
-  `api_key_file` in the printer's table.
+- `klipper`: `machine` and `bed_type` in the printer's table, and access to Moonraker: this
+  machine in its `trusted_clients`, or `api_key_file` in the printer's table.
+- To slice with OrcaSlicer: `orca_profiles` under `[slicer]`, with the path of
+  `resources/profiles` in a checkout of its source at the app's version.
