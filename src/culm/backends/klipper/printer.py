@@ -47,8 +47,14 @@ from culm.backends.klipper.filament import (
     in_use,
     spool_of,
 )
-from culm.backends.klipper.gcode import SUFFIX, GcodeJob, layer_end, read_gcode, tools_of
-from culm.backends.klipper.moonraker import DEFAULT_PORT, Moonraker, MoonrakerError, read_api_key
+from culm.backends.klipper.gcode import SUFFIX, GcodeJob, layer_end, read_gcode, tools_of, words_of
+from culm.backends.klipper.moonraker import (
+    DEFAULT_PORT,
+    Moonraker,
+    MoonrakerError,
+    NoAnswerError,
+    read_api_key,
+)
 from culm.backends.klipper.slicer import OrcaSlicer
 from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, check, contradiction
@@ -101,6 +107,8 @@ _PROBED_RANGE = re.compile(r"Probed points range: ([\d.]+) tolerance: ([\d.]+)")
 # The least progress through the file from which the time left is worked out without a
 # slicer's estimate, and from which the progress that M73 sets is believed.
 _LEAST_PROGRESS = 0.01
+# The most missing commands that a warning names.
+_MOST_NAMED = 5
 _JPEG_SUFFIXES = (".jpg", ".jpeg")
 
 
@@ -469,10 +477,8 @@ class KlipperLink(Link):
             return Reply(False, f"not sent: the printer is {self.status.printer_state}")
         try:
             return self._post("/printer/gcode/script", {"script": script}, _MOTION_TIMEOUT_S)
-        except PrinterError as e:
-            if isinstance(e.__cause__, TimeoutError):
-                raise PrinterError(f"{e}: the printer may still be moving") from e
-            raise
+        except NoAnswerError as e:
+            raise PrinterError(f"{e}: the printer may still be moving") from e
 
     def home(self) -> Reply:
         """
@@ -540,6 +546,19 @@ class KlipperLink(Link):
         for key in ("status", "configfile", "settings"):
             found = _table(found).get(key)
         return _table(found)
+
+    def commands(self) -> frozenset[str]:
+        """
+        The commands and macros the printer has. Empty when Klipper does not say.
+
+        An older Klipper lists only those with a help text, which nearly all have whose name
+        is a word: epistem/klipper-lists-commands-by-version.md
+        """
+        if self._klippy()[0] != _READY:
+            # Klipper then lists the few commands that work in that state.
+            return frozenset()
+        listed = self.objects("gcode")["gcode"].get("commands")
+        return frozenset(_table(listed) or _table(self._ask("GET", "/printer/gcode/help")))
 
     def nozzle_diameter(self) -> float | None:
         """
@@ -763,6 +782,20 @@ class KlipperPrinter(Printer):
             )
         problems.extend(limit_problems(job, limits))
         return problems
+
+    def job_warnings(self, job: Job, link: Link) -> list[str]:
+        """
+        Name the commands in the file that the printer does not have, such as macros.
+        """
+        if not isinstance(job, GcodeJob) or not isinstance(link, KlipperLink):
+            raise PrinterError("a Klipper printer checks a .gcode over its own connection")
+        known = link.commands()
+        missing = [word for word in words_of(job.path) if word not in known] if job.path else []
+        if not known or not missing:
+            return []
+        more = len(missing) - _MOST_NAMED
+        named = ", ".join(missing[:_MOST_NAMED]) + (f" and {more} more" if more > 0 else "")
+        return [f"commands the printer does not list, which Klipper skips: {named}"]
 
     def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
         """

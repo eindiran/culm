@@ -18,7 +18,7 @@ from culm.errors import PrinterError
 from culm.filament import bed_temperature, nozzle_temperature
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
 SUFFIX = ".gcode"
@@ -36,6 +36,8 @@ _TOOL_PARAMETER = re.compile(
 # The comment with which a slicer begins a layer: OrcaSlicer and PrusaSlicer, Cura, and
 # Bambu Studio.
 _LAYER = re.compile(rb"\n(?:;LAYER_CHANGE|;LAYER:-?\d+|; CHANGE_LAYER)[ \t]*(?=\r?\n)")
+# The name of a command that is a word, such as `EXCLUDE_OBJECT_START`.
+_WORD = re.compile(rb"\n[ \t]*([A-Za-z][A-Za-z_]\w*)")
 _UNIT_SECONDS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
 _DURATION_PART = re.compile(r"(\d+)\s*([dhms])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -73,17 +75,32 @@ def tools_of(path: Path) -> tuple[int, ...]:
 
     Reads the whole file, a piece at a time.
     """
-    tools: set[int] = set()
+    return tuple(sorted({tool for lines in _whole_lines(path) for tool in _selected(lines)}))
+
+
+def words_of(path: Path) -> tuple[str, ...]:
+    """
+    The commands in the G-code file at `path` whose name is a word, in capitals and sorted.
+
+    Reads the whole file, a piece at a time.
+    """
+    found = {word for lines in _whole_lines(path) for word in _WORD.findall(b"\n" + lines)}
+    return tuple(sorted({word.decode("ascii", "replace").upper() for word in found}))
+
+
+def _whole_lines(path: Path) -> Iterator[bytes]:
+    """
+    The file at `path` in pieces that end with a line.
+    """
     rest = b""
     try:
         with path.open("rb") as source:
             while chunk := source.read(_CHUNK_BYTES):
                 whole_lines, newline, rest = (rest + chunk).rpartition(b"\n")
-                tools.update(_selected(whole_lines + newline))
-        tools.update(_selected(rest))
+                yield whole_lines + newline
     except OSError as e:
         raise PrinterError(f"cannot read {path}: {e}") from e
-    return tuple(sorted(tools))
+    yield rest
 
 
 def _selected(lines: bytes) -> set[int]:

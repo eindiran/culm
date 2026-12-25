@@ -50,6 +50,12 @@ class MoonrakerError(PrinterError):
         self.status = status
 
 
+class NoAnswerError(PrinterError):
+    """
+    Moonraker took a request and did not answer it in time. It may still be carried out.
+    """
+
+
 def read_api_key(path: Path) -> str:
     """
     Moonraker's API key from `path`, without surrounding whitespace.
@@ -153,8 +159,9 @@ class Moonraker:
         """
         The `result` of one API call. `body` goes as JSON.
 
-        Raises `MoonrakerError` for an answer that is not a success, and `PrinterError`
-        when Moonraker cannot be reached or what answers is not Moonraker.
+        Raises `MoonrakerError` for an answer that is not a success, `NoAnswerError` for one
+        that does not come in time, and `PrinterError` when Moonraker cannot be reached or
+        what answers is not Moonraker.
         """
         target = f"{path}?{urlencode(query)}" if query else path
         payload = None if body is None else json.dumps(body).encode()
@@ -162,17 +169,24 @@ class Moonraker:
         allowed_s = self.timeout_s if timeout_s is None else timeout_s
         connection = self._connection(allowed_s)
         try:
+            connection.connect()
+        except (OSError, UnicodeError) as e:
+            # UnicodeError: a name that cannot be a host name, such as one with an empty label.
+            raise PrinterError(
+                f"cannot reach Moonraker at {self.where}: {e}. Check that the printer is on "
+                "and that this is still its address"
+            ) from e
+        try:
             connection.request(method, target, body=payload, headers=headers)
             return self._answer(connection)
         except TimeoutError as e:
             # Moonraker holds a request for Klipper back while Klipper restarts:
             # epistem/klipper-backend-run-against-virtual-printer.md
-            raise PrinterError(
+            raise NoAnswerError(
                 f"Moonraker at {self.where} did not answer {path} within {allowed_s:g} s"
             ) from e
-        except (OSError, http.client.HTTPException, UnicodeError) as e:
-            # UnicodeError: a name that cannot be a host name, such as one with an empty label.
-            raise PrinterError(f"cannot reach Moonraker at {self.where}: {e}") from e
+        except (OSError, http.client.HTTPException) as e:
+            raise PrinterError(f"lost the connection to Moonraker at {self.where}: {e}") from e
         finally:
             connection.close()
 

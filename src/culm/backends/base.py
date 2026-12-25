@@ -593,6 +593,12 @@ class Printer(ABC):
         """
         raise NotImplementedError(f"checking a sliced file against a {self.backend} printer")
 
+    def job_warnings(self, job: Job, link: Link) -> list[str]:
+        """
+        What the user has to hear about the job before they approve it, one line each.
+        """
+        return []
+
     def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
         """
         Compare the job's filament with the loaded one. `stated` is the material the user
