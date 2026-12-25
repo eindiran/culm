@@ -8,6 +8,7 @@ correct the record, and say so in your final message.
 Records are in `epistem/`, one file per topic. Read a record before changing or relying
 on what it covers.
 
+- `epistem/ams-generations-report-alike.md`: How an AMS and an AMS 2 Pro differ in a Bambu printer's reports
 - `epistem/bambu-studio-gcode-header-lines.md`: Print time and filament weight in the header of a Bambu Studio G-code
 - `epistem/ffmpeg-rejects-printer-certificate.md`: ffmpeg rejects a Bambu printer's certificate, also with Bambu's CA file
 - `epistem/ffmpeg-tls-verify-option-differs.md`: ffmpeg's certificate option for an RTSP input differs between versions
@@ -30,6 +31,7 @@ on what it covers.
 - `epistem/h2s-serves-several-mqtt-clients.md`: An H2S serves several MQTT clients at once
 - `epistem/h2s-signature-required-flag.md`: The status flag that says an H2S wants signed MQTT commands
 - `epistem/h2s-status-report-layout.md`: Where the H2S status report differs from the documented layout
+- `epistem/happy-hare-gate-for-a-tool.md`: Which gate Happy Hare prints a file's tool from
 - `epistem/job-limits-off-by-default.md`: Per-job limits in the printing tool are off until the user sets them
 - `epistem/klipper-backend-run-against-virtual-printer.md`: What the klipper backend did against a simulated Klipper printer
 - `epistem/klipper-faults-against-virtual-printer.md`: What Moonraker answers when Klipper is shut down, stopped or restarting

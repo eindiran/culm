@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import IO, TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from culm.backends.bambu.status import IDLE_STATES, external_spool, firmware_module
+from culm.backends.bambu.status import IDLE_STATES, filaments_of, firmware_module
 from culm.backends.base import Limits, limit_problems
 from culm.errors import PrinterError
 from culm.filament import bed_temperature, nozzle_temperature
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from culm.backends.bambu.session import PrinterState
+    from culm.filament import Filament
 
 # Bit of the status report's `fun` value that says commands must be signed:
 # epistem/h2s-signature-required-flag.md
@@ -277,7 +278,7 @@ def job_problems(job: PrintJob, state: PrinterState, limits: Limits) -> list[str
             f"the file is sliced for a {job.settings.get('nozzle_diameter')} mm nozzle, "
             f"the printer reports {status.get('nozzle_diameter')} mm"
         )
-    problems.extend(_filament_problems(job, status))
+    problems.extend(_filament_problems(job, state))
     if not job.bed_type:
         problems.append("the file does not say which build plate it was sliced for")
     problems.extend(slice_problems(job))
@@ -285,16 +286,29 @@ def job_problems(job: PrintJob, state: PrinterState, limits: Limits) -> list[str
     return problems
 
 
-def _filament_problems(job: PrintJob, status: Mapping[str, object]) -> list[str]:
+def _held(state: PrinterState) -> list[Filament]:
+    """
+    The filaments with a material, without the slots whose spool is gone.
+    """
+    return [held for held in filaments_of(state) if held.material and held.present is not False]
+
+
+def fitting_filaments(job: PrintJob, state: PrinterState) -> list[Filament]:
+    """
+    The filaments the printer holds that are of a material the job uses.
+    """
+    return [held for held in _held(state) if held.material in job.filament_types]
+
+
+def _filament_problems(job: PrintJob, state: PrinterState) -> list[str]:
     if len(job.filament_types) != 1:
         return [f"the file uses {len(job.filament_types)} filaments: this version prints one"]
-    spool = external_spool(status)
-    loaded = spool.get("tray_type") if spool else None
-    if not loaded:
+    if fitting_filaments(job, state):
+        return []
+    materials = [held.statement() for held in _held(state)]
+    if not materials:
         return ["the printer reports no filament type for the external spool"]
-    if loaded != job.filament_types[0]:
-        return [f"the file is sliced for {job.filament_types[0]}, the external spool is {loaded}"]
-    return []
+    return [f"the file is sliced for {job.filament_types[0]}, {', '.join(materials)}"]
 
 
 def slice_problems(job: PrintJob) -> list[str]:

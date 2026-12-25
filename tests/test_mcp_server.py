@@ -132,15 +132,14 @@ def test_the_filament_a_bambu_printer_reports_goes_before_what_the_user_says(
 
     async def body(client: Client) -> None:
         reported = await _ok(client, "check_file", {"file": file})
-        assert (reported["ok"], reported["loaded_filament"]) == (
-            True,
-            {"type": "PLA", "source": "printer"},
-        )
+        [spool] = reported["filaments"]
+        assert (reported["ok"], spool["source"], spool["material"]) == (True, "printer", "PLA")
+        assert (await _ok(client, "printer_status"))["filaments"] == [spool]
         arguments = {"file": file, "user_approved": True, "loaded_filament": "PETG"}
         contradicted = await _ok(client, "print_file", arguments)
         assert (contradicted["started"], contradicted["problems"]) == (
             False,
-            ["the user says PETG is loaded, the printer reports PLA"],
+            ["the user says PETG is loaded, the external spool is PLA"],
         )
         assert target.fake_storage.uploaded == []
 

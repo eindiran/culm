@@ -11,7 +11,13 @@ from pathlib import Path
 import pytest
 
 from culm.backends.bambu import job as job_module
-from culm.backends.bambu.job import job_problems, printer_problems, project_file_request, read_job
+from culm.backends.bambu.job import (
+    fitting_filaments,
+    job_problems,
+    printer_problems,
+    project_file_request,
+    read_job,
+)
 from culm.backends.bambu.session import PrinterState
 from culm.backends.base import Limits
 from culm.errors import PrinterError
@@ -198,3 +204,20 @@ def test_project_file_request_points_at_the_uploaded_file_and_the_external_spool
     assert request["subtask_name"] == "cube"
     assert request["use_ams"] is False
     assert request["ams_mapping2"] == [{"ams_id": 255, "slot_id": 0}]
+
+
+def test_a_job_is_compared_with_every_slot_of_an_ams(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    trays = [{"id": "0", "tray_type": "PETG"}, {"id": "1", "tray_type": "ABS"}]
+    # The spool of the last slot is gone, and the printer still names its type.
+    trays.append({"id": "2", "tray_type": "TPU"})
+    idle_h2s.status["ams"] = {"ams": [{"id": "0", "tray": trays}], "tray_exist_bits": "3"}
+    petg = read_job(sliced_file(filaments=("PETG",)))
+    assert job_problems(petg, idle_h2s, Limits()) == []
+    assert [held.slot for held in fitting_filaments(petg, idle_h2s)] == ["AMS 0 slot 0"]
+    tpu = read_job(sliced_file(filaments=("TPU",)))
+    assert job_problems(tpu, idle_h2s, Limits()) == [
+        "the file is sliced for TPU, the external spool is PLA, AMS 0 slot 0 is PETG, "
+        "AMS 0 slot 1 is ABS"
+    ]

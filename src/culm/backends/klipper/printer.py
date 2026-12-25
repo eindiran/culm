@@ -34,10 +34,21 @@ from culm.backends.base import (
     number,
     whole,
 )
-from culm.backends.klipper.gcode import SUFFIX, GcodeJob, read_gcode
+from culm.backends.klipper.filament import (
+    HAPPY_HARE,
+    HAPPY_HARE_SETTINGS,
+    SENSOR_PREFIX,
+    check_gates,
+    check_sensors,
+    gates_of,
+    in_use,
+    spool_of,
+)
+from culm.backends.klipper.gcode import SUFFIX, GcodeJob, read_gcode, tools_of
 from culm.backends.klipper.moonraker import DEFAULT_PORT, Moonraker, MoonrakerError, read_api_key
 from culm.backends.klipper.slicer import OrcaSlicer
 from culm.errors import PrinterError
+from culm.filament import Filament, FilamentCheck, check, contradiction
 from culm.presets import PresetChoice
 
 if TYPE_CHECKING:
@@ -280,6 +291,47 @@ class KlipperLink(Link):
         if status.state is not None and not status.idle:
             problems.append(f"the printer is not idle: its state is {status.printer_state}")
         return problems
+
+    def objects(self, *names: str) -> dict[str, Mapping[str, object]]:
+        """
+        The status of printer objects beside `_OBJECTS`. That of one the printer does not
+        have is empty.
+        """
+        body = {"objects": dict.fromkeys(names)}
+        found = _table(_table(self._ask("POST", "/printer/objects/query", body=body)).get("status"))
+        return {name: _table(found.get(name)) for name in names}
+
+    def sensors(self) -> dict[str, Mapping[str, object]]:
+        """
+        The status of each filament sensor by its name in printer.cfg.
+        """
+        listed = _table(self._ask("GET", "/printer/objects/list")).get("objects")
+        names = [
+            str(name)
+            for name in (listed if isinstance(listed, list) else ())
+            if str(name).startswith(SENSOR_PREFIX)
+        ]
+        found = self.objects(*names) if names else {}
+        return {name.removeprefix(SENSOR_PREFIX): status for name, status in found.items()}
+
+    def active_spool(self) -> Filament | None:
+        """
+        The spool that is active in Spoolman. None when Moonraker has no Spoolman or no
+        spool is set. Its material is None when Spoolman does not answer.
+        """
+        spool_id = whole(_table(self._ask("GET", "/server/spoolman/status")).get("spool_id"))
+        if spool_id is None:
+            return None
+        request = {"request_method": "GET", "path": f"/v1/spool/{spool_id}"}
+        return spool_of(self._ask("POST", "/server/spoolman/proxy", body=request))
+
+    def filaments(self) -> list[Filament]:
+        """
+        Happy Hare's gates, and the active spool in Spoolman where no gate feeds the printer.
+        """
+        mmu = self.objects(HAPPY_HARE)[HAPPY_HARE]
+        spool = None if in_use(mmu) else self.active_spool()
+        return [*gates_of(mmu), *([spool] if spool else [])]
 
     def wait(self, done: Callable[[], bool], timeout_s: float | None = None) -> bool:
         """
@@ -563,3 +615,21 @@ class KlipperPrinter(Printer):
             )
         problems.extend(limit_problems(job, limits))
         return problems
+
+    def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
+        """
+        Compare the job's filament with that of the gates it prints from, with the active
+        spool in Spoolman, or else with what the user says.
+        """
+        if not isinstance(job, GcodeJob) or not isinstance(link, KlipperLink):
+            raise PrinterError("a Klipper printer checks a .gcode over its own connection")
+        found = link.objects(HAPPY_HARE, HAPPY_HARE_SETTINGS)
+        mmu = found[HAPPY_HARE]
+        if in_use(mmu):
+            tools = tools_of(job.path) if job.path else ()
+            settings = found[HAPPY_HARE_SETTINGS]
+            result = check_gates(mmu, settings, job.filament_types, tools, stated)
+        else:
+            result = check(job.filament_types, link.active_spool(), stated)
+            result += check_sensors(link.sensors())
+        return result + contradiction(result.used, stated)

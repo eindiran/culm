@@ -2,8 +2,11 @@
 Tests for the status summary.
 """
 
+import pytest
+
 from culm.backends.bambu import status
 from culm.backends.bambu.session import PrinterState
+from culm.filament import Filament
 
 
 def test_firmware_version_is_the_ota_module() -> None:
@@ -52,10 +55,68 @@ def test_the_lines_for_a_person_give_the_job_the_heaters_and_any_trouble() -> No
         "nozzle 219.5 of 220 C, bed 65 C",
         "print error: 0300400C",
         "health messages: 0300010000010001",
-        "external spool: PLA",
+    ]
+    assert [filament.line() for filament in status.filaments_of(state)] == [
+        "external spool: PLA #161616FF",
         "AMS 0 slot 0: PLA #FFFFFFFF",
         "AMS 0 slot 1: empty",
     ]
+
+
+@pytest.mark.parametrize(("module", "model"), [("ams/1", "AMS"), ("n3f/1", "AMS 2 Pro")])
+def test_the_slots_of_both_generations_of_the_ams_are_read(module: str, model: str) -> None:
+    trays = [
+        {
+            "id": "0",
+            "tray_type": "PETG",
+            "tray_sub_brands": "PETG HF",
+            "tray_color": "00AE42FF",
+            "nozzle_temp_min": "230",
+            "nozzle_temp_max": "260",
+        },
+        {"id": "1", "tray_type": "", "tray_color": "00000000", "nozzle_temp_max": "0"},
+        {"id": "2"},
+        # What the printer last knew of a spool can stay after the spool is gone.
+        {"id": "3", "tray_type": "PLA", "tray_color": "FFFFFFFF"},
+    ]
+    state = PrinterState(
+        modules=[{"name": "ota"}, {"name": module}],
+        status={
+            "ams": {"ams": [{"id": "1", "tray": trays}], "tray_exist_bits": "30"},
+            # Unit 1, slot 0, and the filament sensor's bit.
+            "device": {"extruder": {"info": [{"id": 0, "snow": 0x0100, "info": 0x40E}]}},
+        },
+    )
+    held = status.filaments_of(state)
+    assert held[0] == Filament(
+        "printer",
+        f"{model} 1 slot 0",
+        "PETG",
+        present=True,
+        loaded=True,
+        name="PETG HF",
+        color="#00AE42FF",
+        nozzle_range=(230, 260),
+    )
+    assert [filament.line() for filament in held[1:]] == [
+        f"{model} 1 slot 1: material not set",
+        f"{model} 1 slot 2: empty",
+        f"{model} 1 slot 3: empty",
+    ]
+
+
+def test_the_external_spool_is_loaded_only_when_the_extruder_holds_its_filament(
+    idle_h2s: PrinterState,
+) -> None:
+    # What an H2S without an AMS reported with a spool loaded, and the same without the
+    # filament sensor's bit.
+    for flags, loaded in ((1038, True), (1036, False)):
+        extruder = {"id": 0, "snow": 65280, "info": flags}
+        idle_h2s.status["device"] = {"extruder": {"info": [extruder]}}
+        [spool] = status.filaments_of(idle_h2s)
+        assert (spool.slot, spool.loaded) == ("external spool", loaded)
+        # A type that is set does not say that a spool is there.
+        assert spool.present is (True if loaded else None)
 
 
 def test_an_idle_printer_shows_its_last_job_and_no_line_for_what_it_did_not_report() -> None:

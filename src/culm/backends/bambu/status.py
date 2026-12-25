@@ -21,6 +21,7 @@ from culm.backends.bambu.connection import (
 from culm.backends.bambu.session import PrinterSession, PrinterState
 from culm.backends.base import DEFAULT_TIMEOUT_S, JobState, Status, number, whole
 from culm.errors import PrinterError
+from culm.filament import Filament
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -42,6 +43,12 @@ IDLE_STATES = frozenset({"IDLE", "FINISH", "FAILED"})
 # The id of the external spool in the printer's `vir_slot` list:
 # epistem/h2s-status-report-layout.md
 _EXTERNAL_SPOOL_ID = "255"
+# The bit of an extruder's `info` that its filament sensor sets, and the kinds of AMS by the
+# name of their module, as ha-bambulab reads them: epistem/ams-generations-report-alike.md
+_FILAMENT_IN_EXTRUDER = 0x2
+_AMS_MODULES = {"ams": "AMS", "ams_f1": "AMS Lite", "n3f": "AMS 2 Pro", "n3s": "AMS HT"}
+# Units below this id have four slots. An AMS HT, with one slot, has an id from 128 on.
+_FOUR_SLOT_UNITS = 4
 # The `stg_cur` of a printer that is in no stage of a job. An idle H2S reports -1.
 _NO_STAGE = 255
 
@@ -66,26 +73,6 @@ def firmware_version(modules: Sequence[Mapping[str, object]]) -> str | None:
     return None
 
 
-def _ams_lines(status: Mapping[str, object]) -> list[str]:
-    lines: list[str] = []
-    match status.get("ams"):
-        case {"ams": list(units)}:
-            for unit in units:
-                match unit:
-                    case {"id": unit_id, "tray": list(trays)}:
-                        lines.extend(_tray_line(unit_id, tray) for tray in trays)
-    return lines
-
-
-def _tray_line(unit_id: object, tray: object) -> str:
-    match tray:
-        case {"id": tray_id, "tray_type": str(material), "tray_color": str(color)} if material:
-            return f"AMS {unit_id} slot {tray_id}: {material} #{color}"
-        case {"id": tray_id}:
-            return f"AMS {unit_id} slot {tray_id}: empty"
-    return f"AMS {unit_id}: unreadable slot"
-
-
 def external_spool(status: Mapping[str, object]) -> Mapping[str, object] | None:
     """
     The `vir_slot` entry of a status report that describes the external spool, if any.
@@ -97,6 +84,108 @@ def external_spool(status: Mapping[str, object]) -> Mapping[str, object] | None:
                     case {"id": str(slot_id)} if slot_id == _EXTERNAL_SPOOL_ID:
                         return slot
     return None
+
+
+def _nozzle_range(tray: Mapping[str, object]) -> tuple[float, float] | None:
+    try:
+        low, high = (float(str(tray.get(f"nozzle_temp_{end}"))) for end in ("min", "max"))
+    except ValueError:
+        return None
+    return (low, high) if high else None
+
+
+def _filament(
+    tray: Mapping[str, object], slot: str, *, loaded: bool, present: bool | None
+) -> Filament:
+    material = str(tray.get("tray_type") or "") or None
+    color = str(tray.get("tray_color") or "")
+    return Filament(
+        "printer",
+        slot,
+        material,
+        present=True if loaded else present,
+        loaded=loaded,
+        name=str(tray.get("tray_sub_brands") or "") or None,
+        color=f"#{color}" if material and color else None,
+        nozzle_range=_nozzle_range(tray),
+    )
+
+
+def _fed_slots(status: Mapping[str, object]) -> set[tuple[int, int]]:
+    """
+    The unit and the slot whose filament is in an extruder, for each extruder that has some.
+    """
+    match status:
+        case {"device": {"extruder": {"info": list(extruders)}}}:
+            pass
+        case _:
+            return set()
+    fed = set()
+    for extruder in extruders:
+        match extruder:
+            case {"snow": int(slot), "info": int(flags)} if flags & _FILAMENT_IN_EXTRUDER:
+                fed.add((slot >> 8, slot & 0xFF))
+    return fed
+
+
+def _spool_bits(ams: Mapping[str, object]) -> int | None:
+    try:
+        return int(str(ams.get("tray_exist_bits")), 16)
+    except ValueError:
+        return None
+
+
+def _ams_models(modules: Sequence[Mapping[str, object]]) -> dict[int, str]:
+    """
+    The model of each AMS by the id of the unit.
+    """
+    models = {}
+    for module in modules:
+        kind, _, number = str(module.get("name")).partition("/")
+        if kind in _AMS_MODULES and number.isdecimal():
+            models[int(number)] = _AMS_MODULES[kind]
+    return models
+
+
+def _ams_filaments(state: PrinterState, fed: set[tuple[int, int]]) -> list[Filament]:
+    ams = state.status.get("ams")
+    if not isinstance(ams, dict):
+        return []
+    models, bits = _ams_models(state.modules), _spool_bits(ams)
+    found = []
+    for unit in ams.get("ams") or ():
+        match unit:
+            case {"id": unit_id, "tray": list(trays)} if str(unit_id).isdecimal():
+                index = int(str(unit_id))
+            case _:
+                continue
+        for tray in trays:
+            if not isinstance(tray, dict) or not str(tray.get("id")).isdecimal():
+                continue
+            slot = int(str(tray["id"]))
+            if bits is not None and index < _FOUR_SLOT_UNITS:
+                present = bool(bits >> (index * 4 + slot) & 1)
+            else:
+                # A slot that holds nothing is reported with its id alone.
+                present = len(tray) > 1
+            name = f"{models.get(index, 'AMS')} {index} slot {slot}"
+            found.append(_filament(tray, name, loaded=(index, slot) in fed, present=present))
+    return found
+
+
+def filaments_of(state: PrinterState) -> list[Filament]:
+    """
+    The filament on the external spool and in each slot of each AMS, as the user set it at
+    the printer or its RFID tag names it. Units and slots are numbered from 0, as reported.
+
+    An AMS and an AMS 2 Pro report their slots alike and differ in the name of their
+    module: epistem/ams-generations-report-alike.md
+    """
+    fed = _fed_slots(state.status)
+    spool = external_spool(state.status)
+    loaded = any(unit == int(_EXTERNAL_SPOOL_ID) for unit, _ in fed)
+    external = [_filament(spool, "external spool", loaded=loaded, present=None)] if spool else []
+    return [*external, *_ams_filaments(state, fed)]
 
 
 def health_codes(messages: object) -> frozenset[str]:
@@ -142,9 +231,7 @@ def status_of(state: PrinterState) -> Status:
     model = firmware.get("product_name")
     spool = external_spool(status)
     notes = [
-        f"external spool: {spool.get('tray_type') or 'no filament set'}" if spool else None,
         f"wifi: {status['wifi_signal']}" if status.get("wifi_signal") else None,
-        *_ams_lines(status),
     ]
     return Status(
         state=_STATES.get(gcode_state, JobState.BUSY) if isinstance(gcode_state, str) else None,
@@ -239,7 +326,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.json:
         print(json.dumps(as_document(serial, state), indent=2, sort_keys=True))
     else:
-        print("\n".join([f"serial: {serial}", *status_of(state).lines()]))
+        held = (filament.line() for filament in filaments_of(state))
+        print("\n".join([f"serial: {serial}", *status_of(state).lines(), *held]))
     return 0
 
 

@@ -1,11 +1,12 @@
 """
 Which filament a sliced file is for, against which one is loaded. culm assumes no material:
-a slice names its filament preset, and a printer that does not report what is loaded gets a
-job only once the user has said it. epistem/filament-never-assumed.md
+a slice names its filament preset, and where neither the printer nor a service beside it
+knows what is loaded, a job starts only once the user has said it. epistem/filament-never-assumed.md
 """
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -31,21 +32,97 @@ _NOZZLE_KEYS = ("nozzle_temperature_initial_layer", "first_layer_temperature")
 
 
 @dataclass(frozen=True)
-class FilamentCheck:
+class Filament:
     """
-    The loaded filament, and how the filament a file is sliced for compares with it.
+    One place that holds filament, as the printer, a service beside it or the user names it.
     """
 
-    loaded: str | None
+    source: Literal["printer", "happy_hare", "spoolman", "user"]
+    slot: str
     """
-    Material, such as PETG. None when neither the printer nor the user has named it.
+    Where it is, such as `external spool`, `active spool` or `gate 2`, numbered as the
+    source numbers it. Empty for what the user says.
     """
-    source: Literal["printer", "user"] | None
+    material: str | None = None
+    """
+    Material, such as PETG. None when the source has none on record.
+    """
+    present: bool | None = None
+    """
+    Whether there is filament. None when the source does not know.
+    """
+    loaded: bool = False
+    """
+    Whether it is the filament that is fed to the nozzle now.
+    """
+    name: str | None = None
+    color: str | None = None
+    nozzle_range: tuple[float, float] | None = None
+    """
+    The lowest and the highest nozzle temperature on record for it, in degrees Celsius.
+    """
+
+    def document(self) -> dict[str, object]:
+        """
+        The filament as a JSON object, for `--json` and the MCP server.
+        """
+        return dataclasses.asdict(self)
+
+    def line(self) -> str:
+        """
+        The filament as a line for a person.
+        """
+        if self.present is False:
+            return f"{self.slot}: empty"
+        described = [self.material or "material not set", self.name, self.color]
+        loaded = ", loaded" if self.loaded else ""
+        return f"{self.slot}: {' '.join(part for part in described if part)}{loaded}"
+
+    def statement(self) -> str:
+        """
+        What the source says, as a clause of a problem or a warning.
+        """
+        if self.source == "user":
+            return f"the user says {self.material} is loaded"
+        return f"{self.where} is {self.material}"
+
+    @property
+    def where(self) -> str:
+        """
+        `slot` as it stands in a sentence.
+        """
+        return f"the {self.slot}" if self.slot.endswith("spool") else self.slot
+
+
+@dataclass(frozen=True)
+class FilamentCheck:
+    """
+    The filaments a job would print with, and how they compare with the file's.
+    """
+
+    used: tuple[Filament, ...] = ()
+    """
+    Empty when neither the printer nor the user has named the loaded filament.
+    """
     problems: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
     """
     What the user has to hear before they approve the print.
     """
+
+    def __add__(self, other: FilamentCheck) -> FilamentCheck:
+        """
+        Both checks as one, with what they share named once.
+        """
+
+        def joined[T](first: tuple[T, ...], second: tuple[T, ...]) -> tuple[T, ...]:
+            return tuple(dict.fromkeys((*first, *second)))
+
+        return FilamentCheck(
+            joined(self.used, other.used),
+            joined(self.problems, other.problems),
+            joined(self.warnings, other.warnings),
+        )
 
 
 def base_material(name: str) -> str | None:
@@ -57,24 +134,57 @@ def base_material(name: str) -> str | None:
     return found.group() if found else None
 
 
-def compare(sliced_for: Sequence[str], stated: str) -> FilamentCheck:
+def compare(sliced_for: Sequence[str], loaded: Filament) -> FilamentCheck:
     """
-    Compare a file's materials with the one the user says is loaded.
+    Compare a file's materials with a filament whose material is known.
 
     Another material is a problem, and another variant of the same one a warning.
     """
     materials = list(dict.fromkeys(sliced_for))
-    listed = " and ".join(materials)
     if not materials:
         warning = "the file does not say which filament it is sliced for"
-        return FilamentCheck(stated, "user", warnings=(warning,))
-    if any(base_material(material) != base_material(stated) for material in materials):
-        problem = f"the file is sliced for {listed}, the user says {stated} is loaded"
-        return FilamentCheck(stated, "user", problems=(problem,))
-    if any(material.upper() != stated.strip().upper() for material in materials):
-        warning = f"the file is sliced for {listed}, the user says {stated} is loaded"
-        return FilamentCheck(stated, "user", warnings=(warning,))
-    return FilamentCheck(stated, "user")
+        return FilamentCheck((loaded,), warnings=(warning,))
+    known = (loaded.material or "").strip()
+    difference = f"the file is sliced for {' and '.join(materials)}, {loaded.statement()}"
+    if any(base_material(material) != base_material(known) for material in materials):
+        return FilamentCheck((loaded,), problems=(difference,))
+    if any(material.upper() != known.upper() for material in materials):
+        return FilamentCheck((loaded,), warnings=(difference,))
+    return FilamentCheck((loaded,))
+
+
+def check(sliced_for: Sequence[str], found: Filament | None, stated: str | None) -> FilamentCheck:
+    """
+    Compare a file's materials with `found`, the filament the job would print with, or with
+    the material `stated` by the user where the printer does not know it.
+
+    With neither, the job has a problem.
+    """
+    if found is not None and found.present is False:
+        return FilamentCheck((found,), problems=(f"{found.where} is empty",))
+    if found is not None and found.material:
+        return compare(sliced_for, found)
+    if stated is not None:
+        return compare(sliced_for, Filament("user", "", stated))
+    which = f"the material of {found.where}" if found else "which filament is loaded"
+    problem = (
+        f"the printer does not report {which}: ask the user, and pass what they say with "
+        "--loaded-filament"
+    )
+    return FilamentCheck(problems=(problem,))
+
+
+def contradiction(used: Sequence[Filament], stated: str | None) -> FilamentCheck:
+    """
+    A problem when the user names a material that none of the `used` filaments is.
+    """
+    known = [filament for filament in used if filament.material and filament.source != "user"]
+    if stated is None or not known:
+        return FilamentCheck()
+    if any(base_material(filament.material or "") == base_material(stated) for filament in known):
+        return FilamentCheck()
+    reported = " and ".join(filament.statement() for filament in known)
+    return FilamentCheck(problems=(f"the user says {stated} is loaded, {reported}",))
 
 
 def _first_number(text: str | None) -> float | None:

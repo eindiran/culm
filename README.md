@@ -37,6 +37,7 @@ pre-commit install
 | `klipper` | `printer.cfg` | The sections [Moonraker requires](https://moonraker.readthedocs.io/en/latest/installation/#klipper-configuration-requirements) |
 | `klipper` | Printer preset | `machine` in the printer's table, or `--machine`, such as `Voron 2.4 350 0.4 nozzle` |
 | `klipper` | OrcaSlicer | Installed, for `slice`. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
+| `klipper` | Filament | [Happy Hare](https://github.com/moggieuk/Happy-Hare)'s gate map, or the active spool in [Spoolman](https://github.com/Donkie/Spoolman). Without them `--loaded-filament` names it |
 | `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url` |
 | Both | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |
 
@@ -50,9 +51,9 @@ pre-commit install
 | `culm add-printer NAME HOST` | Adds a printer to the config |
 | `culm slice MODEL --filament PRESET` | Slices an STL or 3MF into `MODEL.gcode.3mf` (`bambu`) or `MODEL.gcode` (`klipper`) and checks the result |
 | `culm presets KIND` | Lists the machine, process or filament presets |
-| `culm status` | Prints firmware, state and temperatures, and why the printer cannot take a job |
+| `culm status` | Prints firmware, state, temperatures and filaments, and why the printer cannot take a job |
 | `culm files` | Lists the files in the printer's storage. `--delete NAME` deletes one |
-| `culm check FILE` | Lists what keeps the printer from starting a sliced file. `klipper` needs `--loaded-filament TYPE`, such as `PETG`, here and for `print` |
+| `culm check FILE` | Lists what keeps the printer from starting a sliced file. `--loaded-filament TYPE`, here and for `print`, names a filament the printer does not know |
 | `culm print FILE --user-approved` | Runs the same checks, uploads the file, starts the print |
 | `culm watch` | Follows a job until the printer is idle. `--job NAME` waits for the job `print` named |
 | `culm pause`, `resume`, `stop` | Controls the current job |

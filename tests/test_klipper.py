@@ -285,7 +285,7 @@ def test_a_print_whose_loaded_filament_nobody_named_is_refused(
     for command in (["check"], ["print", "--user-approved"]):
         result = cli.run([*command, str(gcode), config()])
         assert result.code == 1
-        assert result.document["loaded_filament"] == {"type": None, "source": None}
+        assert result.document["filaments"] == []
         assert result.document["problems"] == [
             "the printer does not report which filament is loaded: ask the user, and pass "
             "what they say with --loaded-filament"
@@ -304,11 +304,11 @@ def test_the_filament_the_user_names_is_compared_with_the_files(
     )
     assert moonraker.files == {}
     variant = cli.run(["check", str(gcode), "--loaded-filament=PETG-CF", config()])
-    assert (variant.code, variant.document["loaded_filament"], variant.document["warnings"]) == (
+    assert (variant.code, variant.document["warnings"]) == (
         0,
-        {"type": "PETG-CF", "source": "user"},
         ["the file is sliced for PETG, the user says PETG-CF is loaded"],
     )
+    assert "prints with: the user says PETG-CF is loaded" in variant.lines
     with pytest.raises(PrinterError, match="is not a material, such as PETG"):
         cli.run(["check", str(gcode), "--loaded-filament= ", config()])
 

@@ -15,14 +15,15 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Protocol, Self
 
+from culm import filament
 from culm.errors import PrinterError
-from culm.filament import FilamentCheck, compare
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
     from types import TracebackType
 
+    from culm.filament import Filament, FilamentCheck
     from culm.presets import Slicer, SlicerSettings
 
 DEFAULT_TIMEOUT_S = 15.0
@@ -416,6 +417,12 @@ class Link(ABC):
         Reasons the printer cannot take a job now, one line each.
         """
 
+    def filaments(self) -> list[Filament]:
+        """
+        Every place the printer is known to hold filament in. This may ask the printer.
+        """
+        return []
+
     @abstractmethod
     def wait(self, done: Callable[[], bool], timeout_s: float | None = None) -> bool:
         """
@@ -569,18 +576,6 @@ class Printer(ABC):
     def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
         """
         Compare the job's filament with the loaded one. `stated` is the material the user
-        says is loaded.
-
-        This is for a printer that does not report its filament: without `stated` the job
-        has a problem.
+        says is loaded, which is needed where the printer does not know.
         """
-        if stated is None:
-            return FilamentCheck(
-                None,
-                None,
-                problems=(
-                    "the printer does not report which filament is loaded: ask the user, and "
-                    "pass what they say with --loaded-filament",
-                ),
-            )
-        return compare(job.filament_types, stated)
+        return filament.check(job.filament_types, None, stated)

@@ -30,9 +30,9 @@ Drives one 3D printer on the LAN with the commands of the culm CLI: a Bambu Lab 
 or a Klipper printer behind Moonraker. printer_status names the backend. File arguments
 are absolute paths on the machine this server runs on.
 
-Before slicing, find out which filament is loaded. printer_status gives a Bambu printer's
-external_spool. A Klipper printer does not report it: ask the user. Never assume PLA or any
-other material.
+Before slicing, find out which filament is loaded. filaments of printer_status lists what
+the printer, Happy Hare or Spoolman has on record. When it is empty or the material is null,
+ask the user. Never assume PLA or any other material.
 
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
 user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
@@ -72,8 +72,8 @@ Preset = Annotated[
 LoadedFilament = Annotated[
     str | None,
     Field(
-        description="Material the user said is loaded, such as PETG. Needed for a printer that "
-        "does not report it, such as Klipper. Leave it out until the user has said it: do not "
+        description="Material the user said is loaded, such as PETG. Needed where "
+        "printer_status lists no material. Leave it out until the user has said it: do not "
         "guess it or take it from the sliced file."
     ),
 ]
@@ -135,6 +135,9 @@ class _Tools:
         """
         The printer's backend, state, current job and temperatures, and in `problems` the
         reasons it cannot take a job now. `health` lists the printer's standing complaints.
+        `filaments` lists each place that holds filament: its `slot`, the `source` that names
+        the material, and whether filament is `present` and `loaded` to the nozzle. A null
+        means that the source does not know. A person entered most of it, so confirm it.
         """
         document = self.run("status")
         out = {
@@ -142,6 +145,7 @@ class _Tools:
             "printer": document["printer"],
             "backend": document["backend"],
             **document["summary"],
+            "filaments": document["filaments"],
             "problems": document["problems"],
         }
         if report:
@@ -219,7 +223,7 @@ class _Tools:
     ) -> dict[str, Any]:
         """
         Say whether the printer could start a sliced file now, without touching the printer.
-        `loaded_filament` has the material and whether the printer or the user named it.
+        `filaments` lists the ones the job would print with and the `source` that named each.
         Tell the user the `warnings` before they approve the print. The checks cannot tell
         whether the bed is clear.
         """

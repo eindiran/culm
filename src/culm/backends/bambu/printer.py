@@ -22,6 +22,7 @@ from culm.backends.bambu.connection import (
 )
 from culm.backends.bambu.job import (
     PrintJob,
+    fitting_filaments,
     job_problems,
     printer_problems,
     project_file_request,
@@ -30,7 +31,7 @@ from culm.backends.bambu.job import (
 )
 from culm.backends.bambu.session import PrinterSession
 from culm.backends.bambu.slicer import SLICED_SUFFIX, StudioSlicer
-from culm.backends.bambu.status import IDLE_STATES, as_document, external_spool, status_of
+from culm.backends.bambu.status import IDLE_STATES, as_document, filaments_of, status_of
 from culm.backends.bambu.storage import Storage
 from culm.backends.base import (
     Job,
@@ -44,7 +45,7 @@ from culm.backends.base import (
     StoredFile,
 )
 from culm.errors import PrinterError
-from culm.filament import FilamentCheck, base_material
+from culm.filament import Filament, FilamentCheck, contradiction
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -113,6 +114,12 @@ class BambuLink(Link):
         Reasons the printer cannot take a job now.
         """
         return printer_problems(self._session.state)
+
+    def filaments(self) -> list[Filament]:
+        """
+        The external spool and the slots of each AMS.
+        """
+        return filaments_of(self._session.state)
 
     def wait(self, done: Callable[[], bool], timeout_s: float | None = None) -> bool:
         """
@@ -289,16 +296,10 @@ class BambuPrinter(Printer):
 
     def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
         """
-        The external spool's filament, which `job_problems` compares with the job's. `stated`
-        only has to agree with it.
+        The filaments the printer holds that fit the job, which `job_problems` asks for.
+        `stated` only has to agree with what the printer reports.
         """
-        if not isinstance(link, BambuLink):
-            raise PrinterError("a Bambu printer reports its filament over its own connection")
-        spool = external_spool(link.state.status)
-        loaded = str(spool.get("tray_type") or "") if spool else ""
-        if not loaded:
-            return FilamentCheck(None, None)
-        problems = ()
-        if stated is not None and base_material(stated) != base_material(loaded):
-            problems = (f"the user says {stated} is loaded, the printer reports {loaded}",)
-        return FilamentCheck(loaded, "printer", problems)
+        if not isinstance(job, PrintJob) or not isinstance(link, BambuLink):
+            raise PrinterError("a Bambu printer checks a .gcode.3mf over its own connection")
+        fitting = tuple(fitting_filaments(job, link.state))
+        return FilamentCheck(fitting) + contradiction(fitting or link.filaments(), stated)

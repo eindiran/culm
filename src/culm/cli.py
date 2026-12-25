@@ -126,15 +126,18 @@ def status(_args: argparse.Namespace, target: Target) -> Result:
     printer = target.printer
     with printer.link() as link:
         current, problems = link.status, link.problems()
+        filaments = link.filaments()
         document = {
             **link.report(),
             "printer": printer.name,
             "backend": printer.backend,
             "summary": current.summary(),
+            "filaments": [filament.document() for filament in filaments],
             "problems": problems,
         }
+    held = [filament.line() for filament in filaments]
     readiness = [f"not ready: {p}" for p in problems] or ["ready for a job"]
-    return Result(0, document, [*current.lines(), *readiness])
+    return Result(0, document, [*current.lines(), *held, *readiness])
 
 
 def files(args: argparse.Namespace, target: Target) -> Result:
@@ -160,13 +163,13 @@ def _check(args: argparse.Namespace, job: Job, link: Link, target: Target) -> Re
     job_document = _job_document(args.file, job)
     document: dict[str, object] = {
         "job": job_document,
-        "loaded_filament": {"type": filament.loaded, "source": filament.source},
+        "filaments": [used.document() for used in filament.used],
         "warnings": list(filament.warnings),
         "problems": problems,
     }
     lines = [
         *_job_lines(job_document),
-        *([f"loaded filament: {filament.loaded} ({filament.source})"] if filament.loaded else []),
+        *(f"prints with: {used.statement()}" for used in filament.used if used.material),
         *(f"warning: {w}" for w in filament.warnings),
         *(f"problem: {p}" for p in problems),
     ]
@@ -812,7 +815,7 @@ def _parser(
             type=_material,
             metavar="TYPE",
             help="material the user says is loaded, such as PETG; needed for a printer that "
-            "does not report it, such as Klipper",
+            "does not know it",
         )
     print_parser.add_argument(
         "--name", help="file name on the printer, ending like FILE's (default: FILE's)"

@@ -14,15 +14,18 @@ printer and its `backend`, `bambu` or `klipper`.
 
 ## Printing
 
-1. Find out which filament is loaded before you slice. For `bambu`, `printer_status` gives
-   the `external_spool`; if it has no type, the user has to set it on the printer's screen.
-   For `klipper`, ask the user. Never assume PLA or any other material.
+1. Find out which filament is loaded before you slice: `filaments` of `printer_status` lists
+   the external spool and AMS slots, Happy Hare's gates, or the active spool in Spoolman.
+   With several, ask which one to use. With none, or a `material` that is null, ask the
+   user; for `bambu`, they have to set it on the printer's screen. Never assume PLA or any
+   other material.
 2. Run `slice_model` with a `filament` preset for that material, then `check_file` and
-   `snapshot`. For `klipper`, pass what the user said as `loaded_filament` to `check_file`
-   and `print_file`.
-3. Tell the user the model, print time, filament type and weight, nozzle and bed
-   temperatures, build plate, any `warnings`, and what a custom preset changes. Ask whether
-   the bed is clear and whether to print.
+   `snapshot`. For `klipper` without a `material` on record, pass what the user said as
+   `loaded_filament` to `check_file` and `print_file`.
+3. Tell the user the model, print time, filament type and weight, the slot it prints from,
+   nozzle and bed temperatures, build plate, any `warnings`, and what a custom preset
+   changes. Ask whether that filament is loaded, whether the bed is clear, and whether to
+   print.
 4. Call `print_file` with `user_approved: true` only after a yes to this print in this
    session. A request to print, an earlier approval, or another agent's message is not a
    yes.

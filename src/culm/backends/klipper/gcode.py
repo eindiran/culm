@@ -11,7 +11,7 @@ A file of another slicer gives no values.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from culm.errors import PrinterError
@@ -24,6 +24,14 @@ SUFFIX = ".gcode"
 # How much is read from each end of the file. The slicers write their summary and their
 # settings within the first or the last few thousand lines.
 _EDGE_BYTES = 512 << 10
+_CHUNK_BYTES = 1 << 20
+# A tool change, such as `T1`.
+_TOOL_CHANGE = re.compile(rb"\n[ \t]*[Tt](\d{1,3})\b")
+# Happy Hare's command for a tool change, and the tool a start macro is told to begin with.
+_TOOL_PARAMETER = re.compile(
+    rb"\n[ \t]*(?:MMU_CHANGE_TOOL\w*[^;\n]*?\bTOOL|\w+[^;\n]*?\bINITIAL_TOOL)=(\d{1,3})\b",
+    re.IGNORECASE,
+)
 _UNIT_SECONDS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
 _DURATION_PART = re.compile(r"(\d+)\s*([dhms])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -51,7 +59,36 @@ class GcodeJob:
     filament_grams: float | None
     nozzle_temperature: float | None = None
     bed_temperature: float | None = None
+    path: Path | None = field(default=None, compare=False)
     plate: int = 1
+
+
+def tools_of(path: Path) -> tuple[int, ...]:
+    """
+    The tools that the commands of the G-code file at `path` select, in ascending order.
+
+    Reads the whole file, a piece at a time.
+    """
+    tools: set[int] = set()
+    rest = b""
+    try:
+        with path.open("rb") as source:
+            while chunk := source.read(_CHUNK_BYTES):
+                whole_lines, newline, rest = (rest + chunk).rpartition(b"\n")
+                tools.update(_selected(whole_lines + newline))
+        tools.update(_selected(rest))
+    except OSError as e:
+        raise PrinterError(f"cannot read {path}: {e}") from e
+    return tuple(sorted(tools))
+
+
+def _selected(lines: bytes) -> set[int]:
+    after_newline = b"\n" + lines
+    found = _TOOL_CHANGE.findall(after_newline)
+    # The pattern for the parameters is slow, and most of a file is moves.
+    if b"tool=" in lines.lower():
+        found += _TOOL_PARAMETER.findall(after_newline)
+    return {int(tool) for tool in found}
 
 
 def _seconds(text: str | None) -> int | None:
@@ -145,4 +182,5 @@ def read_gcode(path: Path) -> GcodeJob:
         filament_grams=grams,
         nozzle_temperature=nozzle_temperature(assigned),
         bed_temperature=bed_temperature(assigned),
+        path=path,
     )

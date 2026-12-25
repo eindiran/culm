@@ -50,7 +50,7 @@ class FakeMoonraker:
     objects: dict[str, dict[str, Any]] = field(default_factory=idle_objects)
     script: list[dict[str, dict[str, Any]]] = field(default_factory=list)
     """
-    Changes to `objects`, one applied before each answer to a status request.
+    Changes to `objects`, one applied before each answer to a request for the job's status.
     """
     files: dict[str, bytes] = field(default_factory=dict)
     metadata: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -60,6 +60,12 @@ class FakeMoonraker:
     nozzle_diameter: float = 0.4
     api_key: str | None = None
     klippy_connected: bool = True
+    spools: dict[int, dict[str, Any]] | None = None
+    """
+    Spoolman's spools by id. None for a Moonraker that has no Spoolman.
+    """
+    active_spool: int | None = None
+    spoolman_connected: bool = True
     refuses: dict[str, str] = field(default_factory=dict)
     """
     The message with which each print action named here is refused.
@@ -146,7 +152,7 @@ class FakeMoonraker:
         body = json.dumps({"error": {"code": status, "message": message}}).encode()
         self._send(request, status, body, "application/json")
 
-    def _answer(  # noqa: PLR0911 - one return for each endpoint
+    def _answer(  # noqa: PLR0911, PLR0912 - one branch for each endpoint
         self, request: BaseHTTPRequestHandler, path: str, query: dict[str, list[str]], body: bytes
     ) -> tuple[int, object]:
         method = request.command
@@ -155,6 +161,10 @@ class FakeMoonraker:
             return 200, {"klippy_state": state, "moonraker_version": "v0.11.0"}
         if path == "/printer/info":
             return 200, {"software_version": "v0.14.0", "hostname": "voron"}
+        if path.startswith("/server/spoolman/") and self.spools is not None:
+            return self._spoolman(path.removeprefix("/server/spoolman/"), body)
+        if path == "/printer/objects/list":
+            return 200, {"objects": list(self.objects)}
         if path == "/printer/objects/query":
             return self._query(json.loads(body)["objects"])
         if path == "/server/files/list":
@@ -180,13 +190,28 @@ class FakeMoonraker:
             return self._print(path.removeprefix("/printer/print/"), body)
         return 404, "Not Found"
 
+    def _spoolman(self, endpoint: str, body: bytes) -> tuple[int, object]:
+        if endpoint == "status":
+            connected = self.spoolman_connected
+            return 200, {
+                "spoolman_connected": connected,
+                "pending_reports": [],
+                "spool_id": self.active_spool,
+            }
+        if not self.spoolman_connected:
+            return 503, "Spoolman server not available"
+        asked = json.loads(body)
+        assert (endpoint, asked["request_method"]) == ("proxy", "GET")
+        spool = (self.spools or {}).get(int(asked["path"].removeprefix("/v1/spool/")))
+        return (200, spool) if spool else (404, "No spool with that ID")
+
     def _query(self, wanted: dict[str, object]) -> tuple[int, object]:
         if not self.klippy_connected:
             return 503, "Klippy Disconnected"
         if "configfile" in wanted:
             settings = {"extruder": {"nozzle_diameter": self.nozzle_diameter}}
             return 200, {"eventtime": 1.0, "status": {"configfile": {"settings": settings}}}
-        if self.script:
+        if self.script and "print_stats" in wanted:
             for name, changes in self.script.pop(0).items():
                 self.objects.setdefault(name, {}).update(changes)
         return 200, {
