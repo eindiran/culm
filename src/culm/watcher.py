@@ -65,6 +65,8 @@ class Kind(enum.StrEnum):
     # A Bambu printer reports a job that was stopped as failed.
     JOB_FAILED = "job_failed"
     JOB_CANCELLED = "job_cancelled"
+    # The printer did not say how the job ended.
+    JOB_ENDED = "job_ended"
     # A print error or a health message that came with no change of state.
     ATTENTION = "attention"
     # The same, soon after the job failed or paused: the reason for it.
@@ -80,6 +82,7 @@ _TITLES = {
     Kind.JOB_FINISHED: "Print finished",
     Kind.JOB_FAILED: "Print stopped or failed",
     Kind.JOB_CANCELLED: "Print cancelled",
+    Kind.JOB_ENDED: "Print ended",
     Kind.ATTENTION: "Printer needs attention",
     Kind.JOB_ERROR: "Print error",
     Kind.PRINTER_LOST: "Printer stopped answering",
@@ -91,13 +94,16 @@ NOTIFIES = frozenset(
         Kind.JOB_FINISHED,
         Kind.JOB_FAILED,
         Kind.JOB_CANCELLED,
+        Kind.JOB_ENDED,
         Kind.ATTENTION,
         Kind.JOB_ERROR,
         Kind.PRINTER_LOST,
         Kind.PRINTER_BACK,
     }
 )
-_ENDS_OR_INTERRUPTS = frozenset({Kind.JOB_PAUSED, Kind.JOB_FAILED, Kind.JOB_CANCELLED})
+_ENDS_OR_INTERRUPTS = frozenset(
+    {Kind.JOB_PAUSED, Kind.JOB_FAILED, Kind.JOB_CANCELLED, Kind.JOB_ENDED}
+)
 WANTS_SNAPSHOT = _ENDS_OR_INTERRUPTS | {Kind.JOB_FINISHED}
 _URGENT = frozenset({Kind.JOB_PAUSED, Kind.JOB_FAILED, Kind.ATTENTION, Kind.PRINTER_LOST})
 
@@ -167,7 +173,11 @@ class Event:
         return " ".join(parts) or f"State {self.state}."
 
 
-_ENDINGS = {JobState.FINISHED: Kind.JOB_FINISHED, JobState.CANCELLED: Kind.JOB_CANCELLED}
+_ENDINGS = {
+    JobState.FINISHED: Kind.JOB_FINISHED,
+    JobState.CANCELLED: Kind.JOB_CANCELLED,
+    JobState.ENDED: Kind.JOB_ENDED,
+}
 
 
 def _transition(old: JobState, new: JobState) -> Kind | None:

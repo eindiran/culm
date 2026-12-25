@@ -44,12 +44,16 @@ class JobState(enum.StrEnum):
     # A job that failed. A Bambu printer reports a stopped job this way too.
     FAILED = "failed"
     CANCELLED = "cancelled"
+    # A job that ended without the printer saying how.
+    ENDED = "ended"
     # A state of the printer's that has no member here. It counts as a job in progress.
     BUSY = "busy"
 
 
 # States in which the printer is not working on a job.
-IDLE_STATES = frozenset({JobState.IDLE, JobState.FINISHED, JobState.FAILED, JobState.CANCELLED})
+IDLE_STATES = frozenset(
+    {JobState.IDLE, JobState.FINISHED, JobState.FAILED, JobState.CANCELLED, JobState.ENDED}
+)
 
 
 def number(value: object) -> float | None:

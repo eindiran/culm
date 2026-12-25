@@ -13,6 +13,7 @@ Backends:
 | --- | --- | --- |
 | `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) or [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
 | `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
+| `rrf` | [RepRapFirmware](https://github.com/Duet3D/RepRapFirmware) 2 or 3 on a Duet or similar board in standalone mode | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
 
 ## Install
 
@@ -38,10 +39,13 @@ Python 3.12 or newer, on macOS, Linux or Windows.
 | `klipper` | Access to Moonraker | This machine among Moonraker's [`trusted_clients`](https://moonraker.readthedocs.io/en/latest/configuration/#authorization), or its API key in the printer's `api_key_file` |
 | `klipper` | `printer.cfg` | The sections [Moonraker requires](https://moonraker.readthedocs.io/en/latest/installation/#klipper-configuration-requirements) |
 | `klipper` | Printer preset | `machine` in the printer's table, or `--machine`, such as `Voron 2.4 350 0.4 nozzle` |
-| Both | OrcaSlicer | Installed, to slice with it. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
+| `rrf` | Password | `password_file` in the printer's table, for a board that has one set with `M551` |
+| `rrf` | Printer preset | `machine` in the printer's table, or `--machine`, such as `Troodon 2.0 RRF 0.4 nozzle`, with `bed_type` where the preset names no build plate |
+| `rrf` | Filament | `--loaded-filament` names it: the firmware does not know its material |
+| All | OrcaSlicer | Installed, to slice with it. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
 | `klipper` | Filament | [Happy Hare](https://github.com/moggieuk/Happy-Hare)'s gate map, or the active spool in [Spoolman](https://github.com/Donkie/Spoolman). Without them `--loaded-filament` names it |
 | `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url`. `snapshot_key_file` holds the key of a camera that wants one as `X-Api-Key` |
-| Both | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |
+| All | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |
 
 [config.py](https://github.com/eindiran/culm/blob/master/src/culm/config.py) lists every key of the config.
 
@@ -51,17 +55,17 @@ Python 3.12 or newer, on macOS, Linux or Windows.
 | --- | --- |
 | `culm printers` | Lists the printers of the config |
 | `culm add-printer NAME HOST` | Adds a printer to the config |
-| `culm slice MODEL --filament PRESET` | Slices an STL or 3MF into `MODEL.gcode.3mf` (`bambu`) or `MODEL.gcode` (`klipper`) and checks the result |
+| `culm slice MODEL --filament PRESET` | Slices an STL or 3MF into `MODEL.gcode.3mf` (`bambu`) or `MODEL.gcode` (`klipper`, `rrf`) and checks the result |
 | `culm presets KIND` | Lists the machine, process or filament presets |
 | `culm status` | Prints firmware, state, temperatures and filaments, and why the printer cannot take a job |
 | `culm files` | Lists the files in the printer's storage. `--delete NAME` deletes one |
 | `culm check FILE` | Lists what keeps the printer from starting a sliced file. `--loaded-filament TYPE`, here and for `print`, names a filament the printer does not know |
 | `culm print FILE --user-approved` | Runs the same checks, uploads the file, starts the print |
 | `culm watch` | Follows a job until the printer is idle. `--job NAME` waits for the job `print` named |
-| `culm pause`, `resume`, `stop` | Controls the current job. `pause --after-layer 1` pauses once the first layer is done (`klipper`) |
+| `culm pause`, `resume`, `stop` | Controls the current job. `pause --after-layer 1` pauses once the first layer is done (`klipper`, `rrf`) |
 | `culm home` | Homes every axis (`klipper`) |
 | `culm level` | Runs `Z_TILT_ADJUST` or `QUAD_GANTRY_LEVEL` and prints the probed ranges (`klipper`) |
-| `culm snapshot [IMAGE]` | Saves one camera frame as a `.jpg` file, or for `bambu` a `.png` |
+| `culm snapshot [IMAGE]` | Saves one camera frame as a `.jpg` file, or for `bambu` a `.png`. Not for `rrf` |
 | `culm watcher` | Follows the printer until stopped: logs each job's events with a camera frame and notifies |
 | `culm events` | Prints the last events of the watcher's log on this machine |
 | `culm mcp` | Serves these commands to agents as MCP tools over stdio |

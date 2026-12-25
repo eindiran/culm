@@ -27,8 +27,8 @@ from culm.errors import PrinterError
 _WAIT_MAX_S = 300.0
 _INSTRUCTIONS = """\
 Drives one 3D printer on the LAN with the commands of the culm CLI: a Bambu Lab printer,
-or a Klipper printer behind Moonraker. printer_status names the backend. File arguments
-are absolute paths on the machine this server runs on.
+a Klipper printer behind Moonraker, or a RepRapFirmware printer (rrf). printer_status names
+the backend. File arguments are absolute paths on the machine this server runs on.
 
 Before slicing, find out which filament is loaded. filaments of printer_status lists what
 the printer, Happy Hare or Spoolman has on record. When it is empty or the material is null,
@@ -37,22 +37,22 @@ ask the user. Never assume PLA or any other material.
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
 user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
 printer, or with OrcaSlicer where the user chose it, and a .gcode with OrcaSlicer for a
-Klipper printer.
+Klipper or RepRapFirmware printer.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament, its
 nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
 clear. The printer cannot tell whether it is. Ask again when the answer leaves the filament
 or the bed open. Then call wait_job with the job that
 print_file returned, again while its timed_out is true. wait_job goes by the job's name
-alone: if print_file's state is still idle, finished, failed or cancelled and the job
+alone: if print_file's state is still idle, finished, failed, cancelled or ended and the job
 before had the same name, call printer_status until idle is false first.
 
-state is one of idle, preparing, printing, paused, finished, failed, cancelled and busy;
-printer_state is the printer's own word for it. Every result has ok. It is false when a
-check found a problem, the printer refused, or a job did not end as finished; problems,
-reply or state say why. printer_status is ok whenever the printer answered: its problems
-say whether it can take a job. pause_job, resume_job and stop_job act on the printer's
-current job, whoever started it.
+state is one of idle, preparing, printing, paused, finished, failed, cancelled, ended (the
+printer did not say how) and busy; printer_state is the printer's own word for it. Every
+result has ok. It is false when a check found a problem, the printer refused, or a job did
+not end as finished; problems, reply or state say why. printer_status is ok whenever the
+printer answered: its problems say whether it can take a job. pause_job, resume_job and
+stop_job act on the printer's current job, whoever started it.
 
 Take a snapshot a few minutes into a print and one at its end. Stop a job you started when
 one shows that the print has failed, and tell the user. Leave a job the user started alone
@@ -69,7 +69,9 @@ _DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open
 
 SlicedFile = Annotated[
     str,
-    Field(description="Absolute path of a sliced file: .gcode.3mf for Bambu, .gcode for Klipper."),
+    Field(
+        description="Absolute path of a sliced file: .gcode.3mf for Bambu, .gcode for any other."
+    ),
 ]
 Plate = Annotated[int, Field(description="Plate of the sliced file to use.", ge=1)]
 Preset = Annotated[
@@ -83,7 +85,7 @@ Slicer = Annotated[
     Literal["studio", "orca"] | None,
     Field(
         description="Bambu Studio or OrcaSlicer, when the user asked for one (default: the "
-        "config's). A Klipper printer takes only orca."
+        "config's). Any other printer than a Bambu takes only orca."
     ),
 ]
 LoadedFilament = Annotated[
@@ -220,7 +222,7 @@ class _Tools:
     ) -> dict[str, Any]:
         """
         Slice a model for the printer and check the result: into a .gcode.3mf for a Bambu
-        printer, into a .gcode for a Klipper printer. `slicer` says what sliced it.
+        printer, into a .gcode for any other. `slicer` says what sliced it.
         `job` has the print time, filament weight and type, and the first layer's nozzle and
         bed temperatures in degrees Celsius; `problems` and `warnings` say what is wrong.
         The process preset defaults to the printer preset's. For a custom preset, `changes`
@@ -298,7 +300,9 @@ class _Tools:
         `changes`, each change of state, stage, layer and error seen meanwhile with its time.
         `ok` is true only when the job ended as finished. While `timed_out` is true the job is
         not over: call again. With `job`, an idle printer whose job has another name has not
-        begun yet and counts as not over.
+        begun yet and counts as not over. An `rrf` printer can forget a job that has ended: when
+        the job had begun and the result has `state` idle and no `job`, stop calling and ask the
+        user how the print ended.
         """
         named = [f"--job={job}"] if job else []
         return self.run("watch", f"--minutes={timeout_s / 60}", *named)
@@ -310,7 +314,7 @@ class _Tools:
             int | None,
             Field(
                 description="Wait until the job has printed this many layers and pause then, "
-                "such as 1 to look at the first layer. Klipper only.",
+                "such as 1 to look at the first layer. Not for Bambu.",
                 ge=1,
             ),
         ] = None,
@@ -341,7 +345,7 @@ class _Tools:
     def stop_job(self) -> dict[str, Any]:
         """
         Stop the printer's current job for good. A Bambu printer then reports it as failed,
-        a Klipper printer as cancelled.
+        any other printer as cancelled.
         """
         return self.run("stop")
 
