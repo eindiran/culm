@@ -38,6 +38,7 @@ def idle_objects() -> dict[str, dict[str, Any]]:
         "pause_resume": {"is_paused": False},
         "extruder": {"temperature": 24.9, "target": 0.0},
         "heater_bed": {"temperature": 23.1, "target": 0.0},
+        "toolhead": {"homed_axes": ""},
     }
 
 
@@ -58,6 +59,22 @@ class FakeMoonraker:
     frame: bytes = FRAME
     frame_type: str = "image/jpeg"
     nozzle_diameter: float = 0.4
+    sections: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """
+    Sections of printer.cfg beside `[extruder]`, with their settings.
+    """
+    scripts: list[str] = field(default_factory=list)
+    """
+    The G-code that was run, one entry for each request.
+    """
+    console: list[tuple[float, str]] = field(default_factory=list)
+    """
+    What Klipper printed so far, with the times.
+    """
+    prints: list[str] = field(default_factory=list)
+    """
+    What Klipper prints while it runs the next script.
+    """
     api_key: str | None = None
     klippy_connected: bool = True
     spools: dict[int, dict[str, Any]] | None = None
@@ -68,7 +85,7 @@ class FakeMoonraker:
     spoolman_connected: bool = True
     refuses: dict[str, str] = field(default_factory=dict)
     """
-    The message with which each print action named here is refused.
+    The message with which each print action named here, or `script`, is refused.
     """
     answers_after_s: float = 0.0
     """
@@ -193,6 +210,11 @@ class FakeMoonraker:
             if self.files.pop(name, None) is None:
                 return 404, f"File {name} does not exist"
             return 200, {"item": {"path": name, "root": "gcodes"}, "action": "delete_file"}
+        if path == "/printer/gcode/script":
+            return self._script(json.loads(body)["script"])
+        if path == "/server/gcode_store":
+            entries = [{"message": m, "time": t, "type": "response"} for t, m in self.console]
+            return 200, {"gcode_store": entries}
         if path == "/server/webcams/list":
             return 200, {"webcams": self.webcams}
         if method == "POST" and path.startswith("/printer/print/"):
@@ -218,7 +240,7 @@ class FakeMoonraker:
         if not self.klippy_connected:
             return 503, "Klippy Disconnected"
         if "configfile" in wanted:
-            settings = {"extruder": {"nozzle_diameter": self.nozzle_diameter}}
+            settings = {"extruder": {"nozzle_diameter": self.nozzle_diameter}, **self.sections}
             return 200, {"eventtime": 1.0, "status": {"configfile": {"settings": settings}}}
         if self.script and "print_stats" in wanted:
             for name, changes in self.script.pop(0).items():
@@ -252,6 +274,17 @@ class FakeMoonraker:
             "print_queued": False,
             "action": "create_file",
         }
+
+    def _script(self, script: str) -> tuple[int, object]:
+        self.scripts.append(script)
+        start = self.console[-1][0] if self.console else 100.0
+        self.console += [(start + n, text) for n, text in enumerate(self.prints, 1)]
+        self.prints = []
+        if "script" in self.refuses:
+            return 400, self.refuses["script"]
+        if "G28" in script:
+            self.objects["toolhead"]["homed_axes"] = "xyz"
+        return 200, "ok"
 
     def _print(self, action: str, body: bytes) -> tuple[int, object]:
         if action in self.refuses:

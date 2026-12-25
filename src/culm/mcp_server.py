@@ -51,6 +51,9 @@ check found a problem, the printer refused, or a job did not end as finished; pr
 reply or state say why. printer_status is ok whenever the printer answered: its problems
 say whether it can take a job. pause_job, resume_job and stop_job act on the printer's
 current job, whoever started it.
+
+home_printer and level_printer move the toolhead and the bed. Call them only when the user
+asked for it or said yes to it, and has said that the bed is clear.
 """
 
 _READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
@@ -302,6 +305,24 @@ class _Tools:
         a Klipper printer as cancelled.
         """
         return self.run("stop")
+
+    @_tool(_DESTRUCTIVE)
+    def home_printer(self) -> dict[str, Any]:
+        """
+        Home every axis of a Klipper printer that has no job, and wait until it is done.
+        `homed_axes` of printer_status says which axes are homed.
+        """
+        return self.run("home")
+
+    @_tool(_DESTRUCTIVE)
+    def level_printer(self) -> dict[str, Any]:
+        """
+        Level a Klipper printer that has no job with the command its config has,
+        Z_TILT_ADJUST or QUAD_GANTRY_LEVEL, and wait until it is done, which takes minutes.
+        It homes the printer first where it is not homed. In `reply`, `probed_ranges_mm` has
+        the range of the probed heights of each round, for `tolerance_mm`.
+        """
+        return self.run("level")
 
     @_tool(_WRITE, structured_output=False)
     def snapshot(

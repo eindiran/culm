@@ -317,18 +317,20 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
     return Result(code if finished else _TIMED_OUT, document, [ending])
 
 
-# The method of the printer's link that each job control command calls.
-_JOB_CONTROLS: dict[str, Callable[[Link], Reply]] = {
+# The method of the printer's link that each of these commands calls.
+_CONTROLS: dict[str, Callable[[Link], Reply]] = {
     "pause": lambda link: link.pause(),
     "resume": lambda link: link.resume(),
     "stop": lambda link: link.stop(),
+    "home": lambda link: link.home(),
+    "level": lambda link: link.level(),
 }
 
 
-def _job_control(name: str) -> Callable[[argparse.Namespace, Target], Result]:
+def _control(name: str) -> Callable[[argparse.Namespace, Target], Result]:
     def run(_args: argparse.Namespace, target: Target) -> Result:
         with target.printer.link() as link:
-            reply = _JOB_CONTROLS[name](link)
+            reply = _CONTROLS[name](link)
         document = {"command": name, "reply": dict(reply.raw)}
         return Result(0 if reply.accepted else 1, document, [reply.detail])
 
@@ -850,7 +852,14 @@ def _parser(
         "a job printed again under one name is not told from the time before",
     )
     for name in ("pause", "resume", "stop"):
-        add(name, _job_control(name), f"Send {name} for the current job.")
+        add(name, _control(name), f"Send {name} for the current job.")
+    add("home", _control("home"), "Home every axis of a printer without a job. It moves.")
+    add(
+        "level",
+        _control("level"),
+        "Level the bed or gantry of a printer without a job, with the command its config has, "
+        "and home it first where it is not homed. It moves.",
+    )
     snapshot_parser = add("snapshot", snapshot, "Save one frame from the printer's camera.")
     snapshot_parser.add_argument(
         "output",
