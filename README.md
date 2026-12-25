@@ -57,6 +57,8 @@ pre-commit install
 | `culm print FILE --user-approved` | Runs the same checks, uploads the file, starts the print |
 | `culm watch` | Follows a job until the printer is idle. `--job NAME` waits for the job `print` named |
 | `culm pause`, `resume`, `stop` | Controls the current job |
+| `culm home` | Homes every axis (`klipper`) |
+| `culm level` | Runs `Z_TILT_ADJUST` or `QUAD_GANTRY_LEVEL` and prints the probed ranges (`klipper`) |
 | `culm snapshot [IMAGE]` | Saves one camera frame as a `.jpg` file, or for `bambu` a `.png` |
 | `culm watcher` | Follows the printer until stopped: logs each job's events with a camera frame and notifies |
 | `culm events` | Prints the last events of the watcher's log on this machine |

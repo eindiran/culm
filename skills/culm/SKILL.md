@@ -38,6 +38,8 @@ printer and its `backend`, `bambu` or `klipper`.
 - Do not pause, resume, or stop a job the user started unless asked.
 - Stop a job you started when the printer reports an error or a snapshot shows the print
   has failed, and tell the user at once.
+- Call `home_printer` or `level_printer` only when the user asked for it or agreed, and
+  after they said the bed is clear: both move the toolhead and the bed.
 - Ask before deleting a file you did not upload in this session.
 - Do not change `[limits]` in the config, or name another `loaded_filament` than the user
   did, to get a job through.

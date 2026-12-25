@@ -100,6 +100,7 @@ def test_a_printing_job_is_reported_in_the_terms_every_backend_uses(
         "state: printing",
         "job: cube.gcode, 25%, layer 12 of 50, 30 min left",
         "nozzle 219.6 of 220 C, bed 23.1 C",
+        "homed axes: none",
     ]
     assert moonraker.asked("GET /server/files/metadata") == [
         "GET /server/files/metadata?filename=cube.gcode"
@@ -250,6 +251,7 @@ def test_status_says_whether_the_printer_can_take_a_job(
         "printer, firmware v0.14.0",
         "state: standby (idle)",
         "nozzle 24.9 C, bed 23.1 C",
+        "homed axes: none",
         "ready for a job",
     ]
     summary = result.document["summary"]

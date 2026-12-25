@@ -11,6 +11,7 @@ a health message.
 from __future__ import annotations
 
 import dataclasses
+import re
 import time
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -67,6 +68,7 @@ _OBJECTS = (
     "pause_resume",
     "extruder",
     "heater_bed",
+    "toolhead",
 )
 # `print_stats.state`. Klipper keeps `complete`, `cancelled` and `error` until the next job.
 _STATES = {
@@ -87,6 +89,14 @@ POLL_IDLE_S = 5.0
 # Time allowed for an answer to start, pause, resume and cancel, which run the printer's
 # macros before they answer.
 _MACRO_TIMEOUT_S = 60.0
+# Time allowed for homing and leveling, which answer once they are done. It is shorter than
+# the longest call of an MCP client: epistem/mcp-wait-cap-under-client-timeout.md
+_MOTION_TIMEOUT_S = 270.0
+_AXES = frozenset("xyz")
+# The command that levels the printer, by the section of printer.cfg that it needs.
+_LEVELING = {"quad_gantry_level": "QUAD_GANTRY_LEVEL", "z_tilt": "Z_TILT_ADJUST"}
+# What both commands print after each round of probing, where printer.cfg sets `retries`.
+_PROBED_RANGE = re.compile(r"Probed points range: ([\d.]+) tolerance: ([\d.]+)")
 # The least progress through the file from which the time left is worked out without a
 # slicer's estimate, and from which the progress that M73 sets is believed.
 _LEAST_PROGRESS = 0.01
@@ -199,6 +209,13 @@ class KlipperLink(Link):
         message = str(webhooks.get("state_message") or "").strip().splitlines()
         return str(webhooks.get("state")), message[0] if message else ""
 
+    def _homed_axes(self) -> str | None:
+        """
+        The axes that are homed, such as `xy`. None when Klipper does not say.
+        """
+        homed = self._object("toolhead").get("homed_axes")
+        return homed if isinstance(homed, str) else None
+
     def _minutes_left(self, state: JobState | None, progress: float | None) -> float | None:
         """
         The slicer's print time less the time printed, or else the time printed scaled by
@@ -243,6 +260,7 @@ class KlipperLink(Link):
         layer_info = _table(stats.get("info"))
         error = stats.get("message") if state is JobState.FAILED else ""
         text = display.get("message")
+        homed = self._homed_axes()
         faulted = klippy != _READY
         return Status(
             state=state,
@@ -261,7 +279,12 @@ class KlipperLink(Link):
             health=frozenset({f"Klipper {klippy}: {message}".rstrip(": ")} if faulted else ()),
             model=self._printer.model,
             firmware=_text(self._info.get("software_version")),
-            extras={"klippy_state": klippy, "moonraker": self._server.get("moonraker_version")},
+            extras={
+                "klippy_state": klippy,
+                "moonraker": self._server.get("moonraker_version"),
+                "homed_axes": homed,
+            },
+            notes=() if homed is None else (f"homed axes: {' '.join(homed) or 'none'}",),
         )
 
     def report(self) -> dict[str, object]:
@@ -363,13 +386,15 @@ class KlipperLink(Link):
         """
         The answer to `POST /printer/print/ACTION`. A refusal is a reply that is not accepted.
         """
+        return self._post(f"/printer/print/{action}", body, _MACRO_TIMEOUT_S)
+
+    def _post(self, path: str, body: Mapping[str, object] | None, timeout_s: float) -> Reply:
+        """
+        The answer to a request that has the printer do something, given up to `timeout_s`.
+        """
+        allowed_s = max(self._printer.timeout_s, timeout_s)
         try:
-            result = self._api.request(
-                "POST",
-                f"/printer/print/{action}",
-                body=body,
-                timeout_s=max(self._printer.timeout_s, _MACRO_TIMEOUT_S),
-            )
+            result = self._api.request("POST", path, body=body, timeout_s=allowed_s)
         except MoonrakerError as e:
             return Reply(False, str(e), {"error": str(e)})
         return Reply(True, f"Moonraker answered {result}", {"result": result})
@@ -409,17 +434,94 @@ class KlipperLink(Link):
         """
         return self._command("cancel")
 
+    def _move(self, script: str) -> Reply:
+        """
+        Run G-code that moves the printer, unless it has a job or cannot move.
+        """
+        klippy, message = self._klippy()
+        if klippy != _READY:
+            return Reply(False, f"not sent: Klipper is not ready: {klippy}: {message}".rstrip(": "))
+        if not self.status.idle:
+            return Reply(False, f"not sent: the printer is {self.status.printer_state}")
+        try:
+            return self._post("/printer/gcode/script", {"script": script}, _MOTION_TIMEOUT_S)
+        except PrinterError as e:
+            if isinstance(e.__cause__, TimeoutError):
+                raise PrinterError(f"{e}: the printer may still be moving") from e
+            raise
+
+    def home(self) -> Reply:
+        """
+        Home every axis with G28.
+        """
+        reply = self._move("G28")
+        return dataclasses.replace(reply, detail="homed") if reply.accepted else reply
+
+    def level(self) -> Reply:
+        """
+        Run the leveling command that printer.cfg has, after homing where an axis is not homed.
+
+        The reply's `raw` has `probed_ranges_mm`, the range of the probed heights in each
+        round, and `tolerance_mm`. Both are empty without `retries` in printer.cfg.
+        """
+        settings = self._settings()
+        command = next((run for section, run in _LEVELING.items() if section in settings), None)
+        if command is None:
+            sections = " or ".join(f"[{section}]" for section in _LEVELING)
+            raise PrinterError(f"printer.cfg has no {sections}: the printer cannot level itself")
+        homed = set(self._homed_axes() or "") >= _AXES
+        before = self._console()
+        reply = self._move(command if homed else f"G28\n{command}")
+        # Klipper gives the ranges only as text on its console.
+        since = before[-1][0] if before else 0.0
+        probed = [
+            (float(found[1]), float(found[2]))
+            for at, text in self._console()
+            if at > since and (found := _PROBED_RANGE.search(text))
+        ]
+        ranges = [probed_range for probed_range, _ in probed]
+        tolerance = probed[-1][1] if probed else None
+        detail = f"{command} done" if reply.accepted else reply.detail
+        if ranges:
+            detail += (
+                f", probed range {' -> '.join(f'{r:g}' for r in ranges)} mm, "
+                f"tolerance {tolerance:g} mm"
+            )
+        raw = {
+            **reply.raw,
+            "ran": command,
+            "probed_ranges_mm": ranges,
+            "tolerance_mm": tolerance,
+        }
+        return Reply(reply.accepted, detail, raw)
+
+    def _console(self) -> list[tuple[float, str]]:
+        """
+        The lines of Klipper's console that Moonraker keeps, oldest first, with their times.
+        """
+        stored = _table(self._ask("GET", "/server/gcode_store")).get("gcode_store")
+        lines = []
+        for entry in stored if isinstance(stored, list) else ():
+            match entry:
+                case {"message": str(text), "time": int(at) | float(at)}:
+                    lines.append((float(at), text))
+        return lines
+
+    def _settings(self) -> Mapping[str, object]:
+        """
+        The sections of printer.cfg with their settings.
+        """
+        body = {"objects": {"configfile": ["settings"]}}
+        found: object = self._ask("POST", "/printer/objects/query", body=body)
+        for key in ("status", "configfile", "settings"):
+            found = _table(found).get(key)
+        return _table(found)
+
     def nozzle_diameter(self) -> float | None:
         """
         The `nozzle_diameter` of printer.cfg's `[extruder]`, in mm.
         """
-        answer = self._ask(
-            "POST", "/printer/objects/query", body={"objects": {"configfile": ["settings"]}}
-        )
-        found: object = answer
-        for key in ("status", "configfile", "settings", "extruder", "nozzle_diameter"):
-            found = _table(found).get(key)
-        return number(found)
+        return number(_table(self._settings().get("extruder")).get("nozzle_diameter"))
 
     def _snapshot_url(self) -> str:
         """

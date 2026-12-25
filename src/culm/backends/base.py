@@ -467,6 +467,18 @@ class Link(ABC):
         """
         raise NotImplementedError(f"stopping a job on a {type(self).__name__}")
 
+    def home(self) -> Reply:
+        """
+        Home every axis of a printer that has no job, and wait until it is done.
+        """
+        raise NotImplementedError(f"homing on a {type(self).__name__}")
+
+    def level(self) -> Reply:
+        """
+        Level the bed or the gantry of a printer that has no job, and wait until it is done.
+        """
+        raise NotImplementedError(f"leveling on a {type(self).__name__}")
+
     def snapshot(self, output: Path) -> int:
         """
         Save the camera's next frame to `output` and return its size in bytes.
