@@ -58,6 +58,11 @@ class FakeMoonraker:
     webcams: list[dict[str, Any]] = field(default_factory=list)
     frame: bytes = FRAME
     frame_type: str = "image/jpeg"
+    camera_key: str | None = None
+    camera_keys: list[str | None] = field(default_factory=list)
+    """
+    The key that came with each request for a frame.
+    """
     nozzle_diameter: float = 0.4
     sections: dict[str, dict[str, Any]] = field(default_factory=dict)
     """
@@ -148,6 +153,10 @@ class FakeMoonraker:
         time.sleep(self.answers_after_s)
         parts = urlsplit(request.path)
         if parts.path.startswith("/webcam"):
+            self.camera_keys.append(request.headers.get("X-Api-Key"))
+            if self.camera_key not in (None, self.camera_keys[-1]):
+                self._error(request, 401, "Unauthorized")
+                return
             self._send(request, 200, self.frame, self.frame_type)
             return
         if self.api_key and request.headers.get("X-Api-Key") != self.api_key:

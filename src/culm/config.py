@@ -17,6 +17,7 @@ port = 7125
 https = false
 api_key_file = "~/.config/culm/voron_api_key"   # for a machine Moonraker does not trust
 snapshot_url = "http://voron.example/webcam/?action=snapshot"
+snapshot_key_file = "~/.config/culm/voron_camera_key"   # for a camera that wants X-Api-Key
 model = "Voron 2.4 350"     # the printer model a sliced file has to name
 machine = "Voron 2.4 350 0.4 nozzle"   # OrcaSlicer printer preset for culm slice
 process = "0.20mm Standard @Voron"     # default: the printer preset's

@@ -38,7 +38,7 @@ pre-commit install
 | `klipper` | Printer preset | `machine` in the printer's table, or `--machine`, such as `Voron 2.4 350 0.4 nozzle` |
 | `klipper` | OrcaSlicer | Installed, for `slice`. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
 | `klipper` | Filament | [Happy Hare](https://github.com/moggieuk/Happy-Hare)'s gate map, or the active spool in [Spoolman](https://github.com/Donkie/Spoolman). Without them `--loaded-filament` names it |
-| `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url` |
+| `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url`. `snapshot_key_file` holds the key of a camera that wants one as `X-Api-Key` |
 | Both | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |
 
 [config.py](src/culm/config.py) lists every key of the config.
