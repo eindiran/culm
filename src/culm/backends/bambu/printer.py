@@ -170,7 +170,7 @@ class BambuLink(Link):
 
     def pause(self) -> Reply:
         """
-        Send `pause`: epistem/h2s-job-control-commands.md.
+        Send `pause`.
         """
         return self._job_control("pause")
 

@@ -3,12 +3,11 @@ Presets of Bambu Studio and the slicers derived from it, and what a slice report
 
 Such a slicer keeps its presets as JSON files in one directory per vendor, with an index
 file `VENDOR.json` beside the directory. Its command line reads only the keys written
-in a preset file, so a preset is merged with its parents and templates before a slice:
-epistem/studio-cli-ignores-preset-inheritance.md.
+in a preset file, so a preset is merged with its parents and templates before a slice.
 
 A preset is named by the name of one the slicer ships, the name of one the user saved
 in it, or the path of a `.json` file. The last two hold what differs from the preset
-they name in `inherits`: epistem/studio-cli-takes-merged-custom-presets.md.
+they name in `inherits`.
 """
 
 from __future__ import annotations
@@ -147,7 +146,7 @@ def _index(vendor: Path) -> Mapping[str, Mapping[str, Path]]:
     """
     Preset files by kind and preset name, from the index file next to `vendor`.
 
-    A file is not always named after its preset: epistem/studio-preset-file-names.md.
+    A file is not always named after its preset.
     """
     path = vendor.with_suffix(".json")
     try:

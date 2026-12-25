@@ -3,8 +3,7 @@ The `culm` command: status, storage, camera, print jobs and the watcher for a pr
 the LAN, through the backend of that printer (`culm.backends`).
 
 Each command prints lines for a person, or one JSON document with `--json`; `_EPILOG`
-gives the exit statuses. `print` starts a job only with `--user-approved`:
-epistem/print-approval-each-print.md.
+gives the exit statuses. `print` starts a job only with `--user-approved`.
 """
 
 from __future__ import annotations

@@ -36,16 +36,15 @@ _STATES = {
     "RUNNING": JobState.PRINTING,
     "PAUSE": JobState.PAUSED,
     "FINISH": JobState.FINISHED,
-    # Also the state after a stop: epistem/h2s-job-control-commands.md
+    # Also the state after a stop.
     "FAILED": JobState.FAILED,
 }
 # The `gcode_state` values in which the printer is not working on a job.
 IDLE_STATES = frozenset({"IDLE", "FINISH", "FAILED"})
-# The id of the external spool in the printer's `vir_slot` list:
-# epistem/h2s-status-report-layout.md
+# The id of the external spool in the printer's `vir_slot` list.
 _EXTERNAL_SPOOL_ID = "255"
 # The bit of an extruder's `info` that its filament sensor sets, and the kinds of AMS by the
-# name of their module, as ha-bambulab reads them: epistem/ams-generations-report-alike.md
+# name of their module, as ha-bambulab reads them.
 _FILAMENT_IN_EXTRUDER = 0x2
 _AMS_MODULES = {"ams": "AMS", "ams_f1": "AMS Lite", "n3f": "AMS 2 Pro", "n3s": "AMS HT"}
 # Units below this id have four slots. An AMS HT, with one slot, has an id from 128 on.
@@ -180,7 +179,7 @@ def filaments_of(state: PrinterState) -> list[Filament]:
     the printer or its RFID tag names it. Units and slots are numbered from 0, as reported.
 
     An AMS and an AMS 2 Pro report their slots alike and differ in the name of their
-    module: epistem/ams-generations-report-alike.md
+    module.
     """
     fed = _fed_slots(state.status)
     spool = external_spool(state.status)

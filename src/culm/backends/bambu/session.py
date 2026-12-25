@@ -38,7 +38,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# An H2S answers both: epistem/h2s-answers-mqtt-status-requests.md
 _GET_VERSION = {"info": {"sequence_id": "0", "command": "get_version"}}
 _PUSH_ALL = {"pushing": {"sequence_id": "0", "command": "pushall", "version": 1, "push_target": 1}}
 # The `command` of a report that carries status and is not a reply to a request.
@@ -131,7 +130,7 @@ class PrinterSession:
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         self._client.username_pw_set(USERNAME, access_code)
         # paho matches no name here, because the context's name check is off, and still
-        # verifies the chain: epistem/paho-name-match-uses-dialed-host.md
+        # verifies the chain.
         self._client.tls_set_context(context)
         self._client.on_connect = self._on_connect
         self._client.on_message = self._on_message

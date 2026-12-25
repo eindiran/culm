@@ -180,8 +180,7 @@ class Moonraker:
             connection.request(method, target, body=payload, headers=headers)
             return self._answer(connection)
         except TimeoutError as e:
-            # Moonraker holds a request for Klipper back while Klipper restarts:
-            # epistem/klipper-backend-run-against-virtual-printer.md
+            # Moonraker holds a request for Klipper back while Klipper restarts.
             raise NoAnswerError(
                 f"Moonraker at {self.where} did not answer {path} within {allowed_s:g} s"
             ) from e
@@ -231,7 +230,7 @@ class Moonraker:
             for chunk in _chunks(local):
                 connection.send(chunk)
             connection.send(suffix)
-            # epistem/moonraker-upload-answer-has-no-result.md
+            # Unlike Moonraker's other answers, this one has no `result` around it.
             answer = self._answer(connection, bare=True)
         except OSError as e:
             raise PrinterError(f"the upload of {name} to {self.where} failed: {e}") from e
@@ -241,7 +240,7 @@ class Moonraker:
             connection.close()
         match answer:
             case {"item": dict(item)}:
-                # epistem/moonraker-upload-answer-may-lack-size.md
+                # Older versions, such as v0.7.1, leave the size out.
                 stored = item["size"] if "size" in item else self._stored_size(name)
                 if stored != size:
                     raise PrinterError(f"{name} is {stored} bytes on the printer, {size} locally")

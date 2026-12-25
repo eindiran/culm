@@ -1,7 +1,9 @@
 """
 One frame from the printer's camera, an RTSP stream over TLS that ffmpeg decodes.
 
-ffmpeg runs with its certificate check off: epistem/snapshot-skips-ffmpeg-certificate-check.md.
+ffmpeg runs with its certificate check off, because it rejects the printer's certificate
+even with Bambu's CA file. The stream is encrypted, but nothing proves that it is the
+printer's.
 The stream's address comes from a status report, which arrives over a verified connection.
 """
 
@@ -59,8 +61,7 @@ def _verify_off(executable: str) -> list[str]:
     """
     The input options that turn off this ffmpeg's certificate check for an RTSP stream.
 
-    Empty for an ffmpeg whose RTSP input does not check and refuses the option:
-    epistem/ffmpeg-tls-verify-option-differs.md.
+    Empty for an ffmpeg whose RTSP input does not check and refuses the option.
     """
     try:
         described = subprocess.run(

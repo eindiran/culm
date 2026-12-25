@@ -13,7 +13,6 @@ dist
 .env.*
 access_code
 ntfy_topic
-epistem
 tests
 tools
 scripts

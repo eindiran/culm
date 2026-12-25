@@ -3,8 +3,8 @@ MCP server for AI agents (`culm mcp`): the commands of the `culm` CLI as tools o
 
 Each tool runs one CLI command in this process and returns its JSON document with `ok`,
 which is true where the command would exit 0. A command that cannot run becomes a tool
-error. `print_file` starts a print only when `user_approved` is true:
-epistem/print-approval-each-print.md. One call waits at most `_WAIT_MAX_S`.
+error. `print_file` starts a print only when `user_approved` is true. One call waits at most
+`_WAIT_MAX_S`.
 """
 
 import json
@@ -23,7 +23,7 @@ from culm import cli
 from culm.errors import PrinterError
 
 # Longest one tool call waits for a job (seconds). Clients must allow more per call, which
-# mcp_config.json sets for Antigravity: epistem/mcp-wait-cap-under-client-timeout.md
+# mcp_config.json sets for Antigravity.
 _WAIT_MAX_S = 300.0
 _INSTRUCTIONS = """\
 Drives one 3D printer on the LAN with the commands of the culm CLI: a Bambu Lab printer,

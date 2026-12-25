@@ -168,7 +168,7 @@ class FakeMoonraker:
             return
         status, result = self._answer(request, parts.path, parse_qs(parts.query), body)
         if status == 201:
-            # The answer to an upload: epistem/moonraker-upload-answer-has-no-result.md
+            # The answer to an upload.
             self._send(request, 201, json.dumps(result).encode(), "application/json")
         elif status == 206:
             # The content of a file, which goes out as it is.

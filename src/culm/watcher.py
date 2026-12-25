@@ -43,7 +43,7 @@ _TICK_S = 2.0
 # Seconds between two touches of the heartbeat file.
 _BEAT_S = 30.0
 # How long after a job failed or paused an error or health message counts as its reason.
-# An H2S had the error of a stop within 30 s of it: epistem/h2s-job-control-commands.md
+# An H2S had the error of a stop within 30 s of it.
 _FOLLOWS = timedelta(seconds=60)
 _HIGH_PRIORITY = 4
 _DEFAULT_PRIORITY = 3
@@ -62,8 +62,7 @@ class Kind(enum.StrEnum):
     JOB_PAUSED = "job_paused"
     JOB_RESUMED = "job_resumed"
     JOB_FINISHED = "job_finished"
-    # A Bambu printer reports a job that was stopped as failed:
-    # epistem/h2s-job-control-commands.md
+    # A Bambu printer reports a job that was stopped as failed.
     JOB_FAILED = "job_failed"
     JOB_CANCELLED = "job_cancelled"
     # A print error or a health message that came with no change of state.
@@ -205,8 +204,7 @@ class Tracker:
     lost: bool = False
     _last: Status | None = field(default=None, repr=False)
     # A job that has just begun still reports the layer the job before it ended on, and
-    # at times its number of layers, while it prepares and in its first report as printing:
-    # epistem/h2s-preparing-reports-last-jobs-layer.md
+    # at times its number of layers, while it prepares and in its first report as printing.
     _layer_is_this_jobs: bool = field(default=True, repr=False)
     # The layer that the job before ended on, while the new job still reports it.
     _layer_before: int | None = field(default=None, repr=False)
@@ -220,7 +218,7 @@ class Tracker:
         A status without a job state changes none: it can only bring trouble.
         """
         # A status that leaves the error or the health out says nothing about it. An H2S
-        # sends its status whole: epistem/h2s-publishes-status-every-second.md.
+        # sends its status whole.
         error = self.print_error if status.print_error is None else status.print_error
         health = self.health if status.health is None else status.health
         state = status.state

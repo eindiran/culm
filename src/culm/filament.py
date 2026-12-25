@@ -1,7 +1,7 @@
 """
 Which filament a sliced file is for, against which one is loaded. culm assumes no material:
 a slice names its filament preset, and where neither the printer nor a service beside it
-knows what is loaded, a job starts only once the user has said it. epistem/filament-never-assumed.md
+knows what is loaded, a job starts only once the user has said it.
 """
 
 from __future__ import annotations
