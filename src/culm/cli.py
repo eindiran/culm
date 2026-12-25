@@ -66,10 +66,11 @@ A print, from a model to the finished part:
 
 Every command takes --json and then prints one JSON document. The exit status is 0 on
 success, 1 when the printer or a check says no, 2 for a command line it cannot read, and 3
-when the time of a watch ran out before the job ended.
+when the time of a watch ran out before the job ended, or that of a pause before its layer.
 """
-# The exit status of a watch whose time ran out.
+# The exit status of a watch or a pause whose time ran out, and the time without --minutes.
 _TIMED_OUT = 3
+_WATCH_MINUTES = 30.0
 # The signals that ask a watcher to stop. Only Windows has SIGBREAK, which Ctrl-Break and
 # a process that sends CTRL_BREAK_EVENT raise there, where SIGTERM never arrives.
 _STOP_SIGNALS = tuple(
@@ -335,6 +336,47 @@ def _control(name: str) -> Callable[[argparse.Namespace, Target], Result]:
         return Result(0 if reply.accepted else 1, document, [reply.detail])
 
     return run
+
+
+def pause(args: argparse.Namespace, target: Target) -> Result:
+    """
+    Pause the current job, with `--after-layer` once it has printed that many layers.
+    """
+    if args.after_layer is None:
+        if args.job is not None or args.minutes is not None:
+            raise PrinterError("--job and --minutes go with --after-layer")
+        return _control("pause")(args, target)
+    layer = args.after_layer
+    minutes = _WATCH_MINUTES if args.minutes is None else args.minutes
+    with target.printer.link() as link:
+
+        def named() -> bool:
+            return args.job is None or link.status.job == args.job
+
+        def ended() -> bool:
+            return named() and link.status.idle
+
+        in_time = link.wait(lambda: ended() or (named() and link.layer_done(layer)), minutes * 60)
+        over = ended()
+        reply = link.pause() if in_time and not over else None
+        final = link.status
+    document = {
+        "command": "pause",
+        "after_layer": layer,
+        "job": final.job,
+        "timed_out": not in_time,
+        "paused": reply is not None and reply.accepted,
+        "reply": dict(reply.raw) if reply else {},
+    }
+    if not in_time:
+        line = f"not paused: layer {layer} was not finished after {minutes:g} minutes"
+        return Result(_TIMED_OUT, document, [line])
+    if reply is None:
+        line = f"not paused: the printer is idle, its last job ended in {final.printer_state}"
+        return Result(1, document, [line])
+    if not reply.accepted:
+        return Result(1, document, [reply.detail])
+    return Result(0, document, [f"paused after layer {layer}"])
 
 
 def snapshot(args: argparse.Namespace, target: Target) -> Result:
@@ -842,7 +884,7 @@ def _parser(
     watch_parser.add_argument(
         "--minutes",
         type=_number(float, 0, "minutes"),
-        default=30.0,
+        default=_WATCH_MINUTES,
         help="how long to follow at most (default: %(default)g)",
     )
     watch_parser.add_argument(
@@ -851,7 +893,24 @@ def _parser(
         help="wait for the job of this name, as print gives it, and follow that one; "
         "a job printed again under one name is not told from the time before",
     )
-    for name in ("pause", "resume", "stop"):
+    pause_parser = add("pause", pause, "Pause the current job, now or after a layer.")
+    pause_parser.add_argument(
+        "--after-layer",
+        type=_number(int, 1),
+        metavar="N",
+        help="wait until the job has printed N layers, and pause then",
+    )
+    pause_parser.add_argument(
+        "--job",
+        metavar="NAME",
+        help="with --after-layer, wait for the job of this name, as print gives it",
+    )
+    pause_parser.add_argument(
+        "--minutes",
+        type=_number(float, 0, "minutes"),
+        help=f"with --after-layer, how long to wait at most (default: {_WATCH_MINUTES:g})",
+    )
+    for name in ("resume", "stop"):
         add(name, _control(name), f"Send {name} for the current job.")
     add("home", _control("home"), "Home every axis of a printer without a job. It moves.")
     add(

@@ -455,6 +455,14 @@ class Link(ABC):
         """
         raise NotImplementedError(f"pausing a job on a {type(self).__name__}")
 
+    def layer_done(self, layer: int) -> bool:
+        """
+        Whether the current job is printing and past its first `layer` layers.
+
+        Raises `PrinterError` for a job in which no layer follows that one.
+        """
+        raise NotImplementedError(f"pausing after a layer on a {type(self).__name__}")
+
     def resume(self) -> Reply:
         """
         Resume the paused job.

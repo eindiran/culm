@@ -285,11 +285,31 @@ class _Tools:
         return self.run("watch", f"--minutes={timeout_s / 60}", *named)
 
     @_tool(_WRITE)
-    def pause_job(self) -> dict[str, Any]:
+    def pause_job(
+        self,
+        after_layer: Annotated[
+            int | None,
+            Field(
+                description="Wait until the job has printed this many layers and pause then, "
+                "such as 1 to look at the first layer. Klipper only.",
+                ge=1,
+            ),
+        ] = None,
+        job: Annotated[
+            str | None,
+            Field(description="With after_layer, the job to wait for: `job` of print_file."),
+        ] = None,
+        timeout_s: WaitS = 60.0,
+    ) -> dict[str, Any]:
         """
-        Pause the printer's current job.
+        Pause the printer's current job, at once or with `after_layer` once that layer is
+        done. While `timed_out` is true nothing is paused yet: call again.
         """
-        return self.run("pause")
+        if after_layer is None:
+            return self.run("pause")
+        named = [f"--job={job}"] if job else []
+        wait = f"--minutes={timeout_s / 60}"
+        return self.run("pause", f"--after-layer={after_layer}", wait, *named)
 
     @_tool(_WRITE)
     def resume_job(self) -> dict[str, Any]:
