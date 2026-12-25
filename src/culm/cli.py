@@ -170,17 +170,18 @@ def _check(args: argparse.Namespace, job: Job, link: Link, target: Target) -> Re
         *printer.job_problems(job, link, target.limits),
         *filament.problems,
     ]
+    warnings = [*filament.warnings, *printer.job_warnings(job, link)]
     job_document = _job_document(args.file, job)
     document: dict[str, object] = {
         "job": job_document,
         "filaments": [used.document() for used in filament.used],
-        "warnings": list(filament.warnings),
+        "warnings": warnings,
         "problems": problems,
     }
     lines = [
         *_job_lines(job_document),
         *(f"prints with: {used.statement()}" for used in filament.used if used.material),
-        *(f"warning: {w}" for w in filament.warnings),
+        *(f"warning: {w}" for w in warnings),
         *(f"problem: {p}" for p in problems),
     ]
     return Result(1 if problems else 0, document, lines)
@@ -728,7 +729,12 @@ def _add_printer_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "name", metavar="NAME", help="what to call the printer: --printer takes this name"
     )
-    parser.add_argument("address", metavar="HOST", help="IP address or hostname of the printer")
+    parser.add_argument(
+        "address",
+        metavar="HOST",
+        help="IP address or hostname of the printer. A router can give the printer another "
+        "address: use a hostname, or reserve the address in the router",
+    )
     parser.add_argument(
         "--backend",
         required=True,

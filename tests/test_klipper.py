@@ -197,7 +197,9 @@ def test_what_answers_at_the_address_has_to_be_moonraker(moonraker: FakeMoonrake
         slow.request("GET", "/server/info")
     moonraker.close()
     moonraker.start()
-    with pytest.raises(PrinterError, match=r"cannot reach Moonraker at 127\.0\.0\.1"):
+    with pytest.raises(
+        PrinterError, match=r"cannot reach Moonraker at 127\.0\.0\.1.* still its address"
+    ):
         api.request("GET", "/server/info")
 
 
@@ -447,6 +449,41 @@ def test_snapshot_saves_the_frame_of_the_first_webcam_that_is_on(
     moonraker.webcams = []
     with pytest.raises(PrinterError, match="lists no webcam with a snapshot address"):
         cli.run(["snapshot", str(image), config()])
+
+
+def _warnings(gcode: Path, config: str) -> object:
+    return cli.run(["check", str(gcode), PETG, config]).document["warnings"]
+
+
+def test_check_warns_of_commands_the_printer_does_not_have(
+    moonraker: FakeMoonraker, config: Callable[..., str], tmp_path: Path
+) -> None:
+    file = tmp_path / "part.gcode"
+    lines = "print_start BED=60\nG28\nM117 HELLO THERE\nT0\n;COMMENT\n  EXCLUDE_OBJECT_START NAME=a"
+    file.write_text(f"{PRUSA_SUMMARY}{lines}", encoding="utf-8")
+    # The printer says nothing about its commands.
+    assert _warnings(file, config()) == []
+    moonraker.help = {"PRINT_START": "G-Code macro"}
+    excluded = ["commands the printer does not list, which Klipper skips: EXCLUDE_OBJECT_START"]
+    assert _warnings(file, config()) == excluded
+    # A newer Klipper lists the commands without a help text too.
+    every = {"PRINT_START": {}, "EXCLUDE_OBJECT_START": {}, "G28": {}}
+    moonraker.objects["gcode"] = {"commands": every}
+    assert _warnings(file, config()) == []
+    # One that has shut down lists only what works in that state.
+    moonraker.objects["gcode"] = {"commands": {"STATUS": {}}}
+    moonraker.objects["webhooks"]["state"] = "shutdown"
+    assert _warnings(file, config()) == []
+
+
+def test_a_warning_names_five_missing_commands(
+    moonraker: FakeMoonraker, config: Callable[..., str], tmp_path: Path
+) -> None:
+    file = tmp_path / "part.gcode"
+    file.write_text(PRUSA_SUMMARY + "".join(f"WORD_{n}\n" for n in range(7)), encoding="utf-8")
+    moonraker.help = {"PRINT_START": "G-Code macro"}
+    [warning] = cli.run(["check", str(file), PETG, config()]).document["warnings"]  # ty: ignore[not-iterable]
+    assert "WORD_0, WORD_1, WORD_2, WORD_3, WORD_4 and 2 more" in warning
 
 
 def test_the_cameras_key_goes_to_the_camera_alone(

@@ -64,6 +64,10 @@ class FakeMoonraker:
     The key that came with each request for a frame.
     """
     nozzle_diameter: float = 0.4
+    help: dict[str, str] = field(default_factory=dict)
+    """
+    The commands that have a help text. An object `gcode` lists them all on a newer Klipper.
+    """
     sections: dict[str, dict[str, Any]] = field(default_factory=dict)
     """
     Sections of printer.cfg beside `[extruder]`, with their settings.
@@ -222,6 +226,8 @@ class FakeMoonraker:
             if self.files.pop(name, None) is None:
                 return 404, f"File {name} does not exist"
             return 200, {"item": {"path": name, "root": "gcodes"}, "action": "delete_file"}
+        if path == "/printer/gcode/help":
+            return 200, self.help
         if path == "/printer/gcode/script":
             return self._script(json.loads(body)["script"])
         if path == "/server/gcode_store":
