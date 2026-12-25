@@ -1,6 +1,6 @@
 # [culm](https://en.wikipedia.org/wiki/Culm_(botany))
 
-<img src="logo.svg" alt="A bamboo culm with a smiling face" width="96" align="right">
+<img src="https://raw.githubusercontent.com/eindiran/culm/master/logo.svg" alt="A bamboo culm with a smiling face" width="96" align="right">
 
 `culm` drives a 3D printer over the LAN: it slices models, checks, starts and follows print
 jobs, saves camera frames, and notifies the user of what a job did. Each printer has a
@@ -14,10 +14,11 @@ backend:
 ## Install
 
 ```bash
-uv tool install --python '>=3.12' --editable '.[mcp]'        # installs culm on PATH
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'   # development + tests
-pre-commit install
+uv tool install --python '>=3.12' 'culm[mcp]'
 ```
+
+`pipx install 'culm[mcp]'` works too. The `mcp` extra is only for the MCP server. culm needs
+Python 3.12 or newer, on macOS, Linux or Windows.
 
 ## Setup
 
@@ -39,7 +40,7 @@ pre-commit install
 | `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url`. `snapshot_key_file` holds the key of a camera that wants one as `X-Api-Key` |
 | Both | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |
 
-[config.py](src/culm/config.py) lists every key of the config.
+[config.py](https://github.com/eindiran/culm/blob/master/src/culm/config.py) lists every key of the config.
 
 ## Commands
 

@@ -8,6 +8,16 @@ version = "0.1.0"
 description = "LAN tooling for 3D printers: Bambu Lab in LAN Only mode, and Klipper behind Moonraker"
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["3d-printing", "bambu-lab", "klipper", "moonraker", "mcp"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Printing",
+]
 requires-python = ">=3.12"
 dependencies = [
     "paho-mqtt>=2.2",
@@ -25,6 +35,10 @@ dev = [
     "ruff>=0.17",
     "ty>=0.0.89",
 ]
+
+[project.urls]
+Repository = "https://github.com/eindiran/culm"
+Releases = "https://github.com/eindiran/culm/releases"
 
 [project.scripts]
 culm = "culm.cli:main"
