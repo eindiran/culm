@@ -33,7 +33,10 @@ def test_the_lines_for_a_person_give_the_job_the_heaters_and_any_trouble() -> No
             "bed_temper": 65.0,
             "bed_target_temper": 0,
             "print_error": 0x0300400C,
-            "hms": [{"attr": 0x03000100, "code": 0x00010001}],
+            "hms": [
+                {"attr": 0x03000100, "code": 0x00010001},
+                {"attr": 0x05000200, "code": 0x0003000A},
+            ],
             "vir_slot": [{"id": "255", "tray_type": "PLA", "tray_color": "161616FF"}],
             "ams": {
                 "ams": [
@@ -55,6 +58,7 @@ def test_the_lines_for_a_person_give_the_job_the_heaters_and_any_trouble() -> No
         "nozzle 219.5 of 220 C, bed 65 C",
         "print error: 0300400C",
         "health messages: 0300010000010001",
+        "health notices: 050002000003000A",
     ]
     assert [filament.line() for filament in status.filaments_of(state)] == [
         "external spool: PLA #161616FF",
@@ -150,6 +154,7 @@ def test_the_summary_gives_the_state_in_both_terms_and_adds_the_spool(
         "percent": 100,
         "print_error": "0300400C",
         "health": [],
+        "health_notices": [],
         "external_spool": {"type": "PLA", "color": "161616FF"},
     }
     nothing = status.status_of(PrinterState()).summary()

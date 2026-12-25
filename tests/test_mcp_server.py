@@ -146,6 +146,21 @@ def test_the_filament_a_bambu_printer_reports_goes_before_what_the_user_says(
     _run(common, body)
 
 
+def test_a_health_notice_is_a_warning_and_keeps_no_file_from_printing(
+    common: list[str], target: FakeTarget, sliced_file: Callable[..., Path]
+) -> None:
+    target.fake_session.state.status["hms"] = [{"attr": 0x05000200, "code": 0x0003000A}]
+
+    async def body(client: Client) -> None:
+        checked = await _ok(client, "check_file", {"file": str(sliced_file())})
+        assert (checked["ok"], checked["problems"]) == (True, [])
+        assert checked["warnings"] == ["the printer reports the health notice 050002000003000A"]
+        status = await _ok(client, "printer_status")
+        assert (status["health"], status["health_notices"]) == ([], ["050002000003000A"])
+
+    _run(common, body)
+
+
 def test_printer_status_summarizes_and_leaves_the_serial_out(
     common: list[str], target: FakeTarget
 ) -> None:

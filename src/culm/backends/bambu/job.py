@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import IO, TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from culm.backends.bambu.status import IDLE_STATES, filaments_of, firmware_module
+from culm.backends.bambu.status import IDLE_STATES, filaments_of, firmware_module, health_codes
 from culm.backends.base import Limits, limit_problems
 from culm.errors import PrinterError
 from culm.filament import bed_temperature, nozzle_temperature
@@ -235,9 +235,8 @@ def printer_problems(state: PrinterState) -> list[str]:
     gcode_state = status.get("gcode_state")
     if gcode_state not in IDLE_STATES:
         problems.append(f"the printer is not idle: its state is {gcode_state}")
-    match status.get("hms"):
-        case list(messages) if messages:
-            problems.append(f"the printer reports {len(messages)} health messages")
+    health, _ = health_codes(status.get("hms"))
+    problems.extend(f"the printer reports the health message {code}" for code in sorted(health))
     if status.get("sdcard") is not True:
         problems.append("the printer reports no storage: insert a USB drive")
     match status.get("fun"):
@@ -253,6 +252,14 @@ def printer_problems(state: PrinterState) -> list[str]:
     if _has_ams(status):
         problems.append("an AMS is attached: this version prints from the external spool only")
     return problems
+
+
+def printer_warnings(state: PrinterState) -> list[str]:
+    """
+    What the printer reports that keeps it from no job, but that the user has to hear.
+    """
+    _, notices = health_codes(state.status.get("hms"))
+    return [f"the printer reports the health notice {code}" for code in sorted(notices)]
 
 
 def job_problems(job: PrintJob, state: PrinterState, limits: Limits) -> list[str]:

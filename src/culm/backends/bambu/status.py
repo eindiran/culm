@@ -49,6 +49,9 @@ _FILAMENT_IN_EXTRUDER = 0x2
 _AMS_MODULES = {"ams": "AMS", "ams_f1": "AMS Lite", "n3f": "AMS 2 Pro", "n3s": "AMS HT"}
 # Units below this id have four slots. An AMS HT, with one slot, has an id from 128 on.
 _FOUR_SLOT_UNITS = 4
+# The levels of a health message that keep no job from printing: common and info. Bambu
+# Studio's DevHMS.h names them. Fatal is 1 and serious 2.
+_NOTICE_LEVELS = frozenset({3, 4})
 # The `stg_cur` of a printer that is in no stage of a job. An idle H2S reports -1.
 _NO_STAGE = 255
 
@@ -188,18 +191,20 @@ def filaments_of(state: PrinterState) -> list[Filament]:
     return [*external, *_ams_filaments(state, fed)]
 
 
-def health_codes(messages: object) -> frozenset[str]:
+def health_codes(messages: object) -> tuple[frozenset[str], frozenset[str]]:
     """
-    The codes of a status report's `hms` list, 16 hex digits each.
+    The codes of a status report's `hms` list, 16 hex digits each: the ones that keep the
+    printer from a job, and the notices. A message whose level is unknown is no notice.
     """
-    codes = set()
+    codes, notices = set(), set()
     for message in messages if isinstance(messages, list) else ():
         match message:
             case {"attr": int(attr), "code": int(code)}:
-                codes.add(f"{attr:08X}{code:08X}")
+                kind = notices if code >> 16 in _NOTICE_LEVELS else codes
+                kind.add(f"{attr:08X}{code:08X}")
             case _:
                 codes.add(str(message))
-    return frozenset(codes)
+    return frozenset(codes), frozenset(notices)
 
 
 def _print_error(status: Mapping[str, object]) -> str | None:
@@ -230,7 +235,9 @@ def status_of(state: PrinterState) -> Status:
     name = status.get("subtask_name")
     model = firmware.get("product_name")
     spool = external_spool(status)
+    health, notices = health_codes(status.get("hms"))
     notes = [
+        f"health notices: {', '.join(sorted(notices))}" if notices else None,
         f"wifi: {status['wifi_signal']}" if status.get("wifi_signal") else None,
     ]
     return Status(
@@ -247,12 +254,13 @@ def status_of(state: PrinterState) -> Status:
         bed_c=number(status.get("bed_temper")),
         bed_target_c=number(status.get("bed_target_temper")),
         print_error=_print_error(status),
-        health=health_codes(status["hms"]) if "hms" in status else None,
+        health=health if "hms" in status else None,
         model=model if isinstance(model, str) else None,
         firmware=firmware_version(state.modules),
         extras={
+            "health_notices": sorted(notices),
             "external_spool": spool
-            and {"type": spool.get("tray_type"), "color": spool.get("tray_color")}
+            and {"type": spool.get("tray_type"), "color": spool.get("tray_color")},
         },
         notes=tuple(note for note in notes if note),
     )
