@@ -2,15 +2,13 @@
 
 <img src="logo.svg" alt="A bamboo culm with a smiling face" width="96" align="right">
 
-Bambu, from the stem up.
-
 `culm` drives a 3D printer over the LAN: it slices models, checks, starts and follows print
 jobs, saves camera frames, and notifies the user of what a job did. Each printer has a
 backend:
 
 | Backend | Printer | Slicer |
 | --- | --- | --- |
-| `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) or OrcaSlicer |
+| `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) or [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
 | `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
 
 ## Install
