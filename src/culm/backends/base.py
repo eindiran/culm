@@ -536,10 +536,15 @@ class Printer(ABC):
         Raise `PrinterError` for a setting that no later attempt to connect can get past.
         """
 
-    def slicer(self, settings: SlicerSettings, chosen: Mapping[str, str]) -> Slicer:
+    def slicer(
+        self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
+    ) -> Slicer:
         """
         The slicer for this printer's models, with the presets of `chosen` (`machine`,
         `process`, `filament`, `bed_type`) in place of the configured ones.
+
+        `app` is one of `culm.presets.SLICERS`, and None the configured one. Raises
+        `PrinterError` for a slicer that does not slice for this printer.
         """
         raise NotImplementedError(
             f"slicing for a {self.backend} printer: slice the model in a slicer that has "

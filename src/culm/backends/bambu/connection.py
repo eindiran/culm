@@ -20,10 +20,13 @@ MQTT_PORT = 8883
 # The user name on the printer's MQTT broker and its FTPS server.
 USERNAME = "bblp"
 DEFAULT_ACCESS_CODE_FILE = Path("~/.config/culm/access_code")
-# Bambu Studio's copy of the CA certificates that sign printer certificates:
-# epistem/python-context-for-printer-certificate.md
-_STUDIO = apps.studio()
-DEFAULT_CA_FILE = _STUDIO.app / _STUDIO.resources / "cert" / "printer.cer"
+# The CA certificates that sign printer certificates, which Bambu Studio and OrcaSlicer
+# both ship: epistem/python-context-for-printer-certificate.md
+_CA_FILES = tuple(
+    layout.app / layout.resources / "cert" / "printer.cer"
+    for layout in (apps.studio(), apps.orca())
+)
+DEFAULT_CA_FILE = next((path for path in _CA_FILES if path.is_file()), _CA_FILES[0])
 
 
 def build_tls_context(ca_file: Path) -> ssl.SSLContext:

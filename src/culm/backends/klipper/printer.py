@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import quote, urljoin
 
-from culm import apps
 from culm.backends.base import (
     Job,
     JobState,
@@ -55,10 +54,10 @@ from culm.backends.klipper.moonraker import (
     NoAnswerError,
     read_api_key,
 )
-from culm.backends.klipper.slicer import OrcaSlicer
 from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, check, contradiction
-from culm.presets import PresetChoice
+from culm.orca import OrcaSlicer
+from culm.presets import ORCA, PresetChoice
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -668,18 +667,16 @@ class KlipperPrinter(Printer):
     filament: str | None = None
     bed_type: str | None = None
 
-    def slicer(self, settings: SlicerSettings, chosen: Mapping[str, str]) -> OrcaSlicer:
+    def slicer(
+        self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
+    ) -> OrcaSlicer:
         """
         OrcaSlicer with this printer's presets, or those of `chosen`.
         """
+        if app not in (None, ORCA):
+            raise PrinterError("culm slices for a Klipper printer with OrcaSlicer only")
         own = PresetChoice(self.machine, self.process, self.filament, self.bed_type)
-        layout, app = apps.orca(), settings.orca_app.expanduser()
-        return OrcaSlicer(
-            app / layout.executable,
-            settings.orca_profiles or app / layout.resources / "profiles",
-            settings.orca_saved_presets,
-            dataclasses.replace(own, **chosen),
-        )
+        return OrcaSlicer.installed(settings, dataclasses.replace(own, **chosen))
 
     def api(self) -> Moonraker:
         """

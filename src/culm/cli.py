@@ -38,7 +38,7 @@ from culm.config import (
 from culm.errors import PrinterError
 from culm.filament import base_material
 from culm.notify import NotifyError, Ntfy, read_topic
-from culm.presets import KINDS, SLICE_TIMEOUT_S
+from culm.presets import KINDS, SLICE_TIMEOUT_S, SLICERS
 from culm.text import write_utf8
 from culm.watcher import EventLog, Watcher
 from culm.watcher import Settings as WatcherSettings
@@ -478,7 +478,7 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
         for key in ("machine", "process", "filament", "bed_type")
         if (value := getattr(args, key))
     }
-    slicer = printer.slicer(config.slicer, chosen)
+    slicer = printer.slicer(config.slicer, chosen, args.slicer)
     output = args.output or args.model.with_name(f"{args.model.stem}{printer.sliced_suffix}")
     printer.upload_name(output.name)
     report = slicer.slice(args.model, output, args.slice_timeout)
@@ -517,7 +517,7 @@ def presets_command(args: argparse.Namespace, config: Config) -> Result:
     List the presets the printer's slicer ships and the ones saved in it, optionally only
     those for one printer preset.
     """
-    slicer = _slicing_printer(args, config).slicer(config.slicer, {})
+    slicer = _slicing_printer(args, config).slicer(config.slicer, {}, args.slicer)
     if args.machine and args.machine not in slicer.library().names("machine"):
         raise PrinterError(
             f"{slicer.name} has no printer preset named {args.machine!r} "
@@ -798,8 +798,7 @@ def _parser(
     slice_parser = add(
         "slice",
         slice_command,
-        "Slice a model for the printer that --printer names: with Bambu Studio, or with "
-        "OrcaSlicer for a Klipper printer.",
+        "Slice a model for the printer that --printer names.",
         local=True,
     )
     slice_parser.add_argument("model", type=Path, help="an STL or 3MF model")
@@ -845,6 +844,13 @@ def _parser(
     presets_parser.add_argument(
         "--machine", metavar="PRESET", help="only presets for this printer preset"
     )
+    for slicing_parser in (slice_parser, presets_parser):
+        slicing_parser.add_argument(
+            "--slicer",
+            choices=SLICERS,
+            help="Bambu Studio or OrcaSlicer (default: for a Bambu printer the config's "
+            "bambu_slicer, or else studio; for a Klipper printer orca, the only one)",
+        )
 
     add("printers", printers_command, "List the printers of the config.", local=True)
     add_parser = add(

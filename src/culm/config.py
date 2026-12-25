@@ -33,6 +33,7 @@ machine = "Bambu Lab H2S 0.4 nozzle"   # printer preset
 process = "0.20mm Standard @BBL H2S"   # default: the printer preset's
 filament = "Bambu PLA Basic @BBL H2S"  # for a slice that names none
 bed_type = "Textured PEI Plate"        # default: the printer model's
+bambu_slicer = "studio"                # or "orca", for a Bambu printer
 studio_app = "/Applications/BambuStudio.app/Contents"
 saved_presets = "~/Library/Application Support/BambuStudio/user"
 orca_app = "/Applications/OrcaSlicer.app/Contents"
@@ -72,7 +73,7 @@ from culm.backends import BACKENDS
 from culm.backends.bambu.printer import BambuPrinter
 from culm.backends.base import Limits
 from culm.errors import PrinterError
-from culm.presets import PresetChoice, SlicerSettings
+from culm.presets import SLICERS, STUDIO, PresetChoice, SlicerSettings
 from culm.text import SETTINGS_ENCODING
 from culm.watcher import Settings as WatcherSettings
 
@@ -95,6 +96,7 @@ _KEYS = {
         "process",
         "filament",
         "bed_type",
+        "bambu_slicer",
         "studio_app",
         "saved_presets",
         "orca_app",
@@ -268,7 +270,8 @@ def _slicer_settings(table: Mapping[str, str]) -> SlicerSettings:
     choice = PresetChoice(
         **{key: table.get(key) or None for key in ("machine", "process", "filament", "bed_type")}
     )
-    return dataclasses.replace(defaults, choice=choice, **paths)
+    bambu_slicer = table.get("bambu_slicer", STUDIO)
+    return dataclasses.replace(defaults, choice=choice, bambu_slicer=bambu_slicer, **paths)
 
 
 def parse_config(text: str, path: Path) -> Config:
@@ -301,6 +304,8 @@ def parse_config(text: str, path: Path) -> Config:
     for key in _KEYS["slicer"]:
         if not isinstance(slicer.get(key, ""), str):
             raise PrinterError(f"{path}: slicer.{key} must be a string")
+    if slicer.get("bambu_slicer", STUDIO) not in SLICERS:
+        raise PrinterError(f"{path}: slicer.bambu_slicer must be one of {', '.join(SLICERS)}")
     return Config(
         printers=printers,
         default_printer=default,
