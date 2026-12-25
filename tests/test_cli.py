@@ -145,7 +145,7 @@ def test_watch_says_when_time_ran_out_or_nothing_was_running(idle_h2s: PrinterSt
     assert (idle.code, idle.lines) == (0, ["the printer is idle: its last job ended in FINISH"])
     idle_h2s.status["gcode_state"] = "RUNNING"
     busy = _watch(FakeSession(idle_h2s, None), minutes=0)
-    assert (busy.code, busy.document["timed_out"]) == (1, True)
+    assert (busy.code, busy.document["timed_out"]) == (3, True)
     assert busy.lines == ["still RUNNING after 0 minutes"]
 
 
@@ -170,7 +170,7 @@ def test_watch_waits_for_a_named_job_that_the_printer_has_not_begun(
     assert (result.code, result.document["timed_out"]) == (0, False)
 
     never = _watch(FakeSession(idle_h2s, None), minutes=0.001, job="another")
-    assert (never.code, never.document["timed_out"]) == (1, True)
+    assert (never.code, never.document["timed_out"]) == (3, True)
     unchanged = never.document["changes"]
     assert isinstance(unchanged, list)
     assert len(unchanged) == 1

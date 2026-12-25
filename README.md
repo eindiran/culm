@@ -67,7 +67,7 @@ pre-commit install
 ## Agents
 
 `culm mcp` (requires the `mcp` extra) exposes each command as an MCP tool returning its
-JSON document with `ok` (false where the CLI exits 1). Both require `culm` on `PATH`:
+JSON document with `ok` (true where the CLI exits 0). Both require `culm` on `PATH`:
 
 - Claude Code: `claude mcp add --scope user culm -- culm mcp`
 - Antigravity: `agy plugin install https://github.com/eindiran/culm`

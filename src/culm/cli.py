@@ -64,8 +64,11 @@ A print, from a model to the finished part:
   culm watch --minutes 90
 
 Every command takes --json and then prints one JSON document. The exit status is 0 on
-success, 1 when the printer or a check says no, and 2 for a command line it cannot read.
+success, 1 when the printer or a check says no, 2 for a command line it cannot read, and 3
+when the time of a watch ran out before the job ended.
 """
+# The exit status of a watch whose time ran out.
+_TIMED_OUT = 3
 # The most any number on the command line may be. A wait of more seconds than a clock
 # can count raises OverflowError.
 _MOST = 1_000_000
@@ -303,8 +306,9 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
         ending = f"the printer is idle: its last job ended in {final.printer_state}"
     else:
         ending = f"the job ended in {final.printer_state}"
+    code = 0 if final.state is JobState.FINISHED else 1
     # The lines of the changes were printed as they came.
-    return Result(0 if finished and final.state is JobState.FINISHED else 1, document, [ending])
+    return Result(code if finished else _TIMED_OUT, document, [ending])
 
 
 # The method of the printer's link that each job control command calls.

@@ -2,7 +2,7 @@
 MCP server for AI agents (`culm mcp`): the commands of the `culm` CLI as tools over stdio.
 
 Each tool runs one CLI command in this process and returns its JSON document with `ok`,
-which is false where the command would exit 1. A command that cannot run becomes a tool
+which is true where the command would exit 0. A command that cannot run becomes a tool
 error. `print_file` starts a print only when `user_approved` is true:
 epistem/print-approval-each-print.md. One call waits at most `_WAIT_MAX_S`.
 """
