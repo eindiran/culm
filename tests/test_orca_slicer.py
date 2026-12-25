@@ -200,6 +200,12 @@ def test_an_app_without_json_presets_names_the_config_key(orca: OrcaSlicer, cube
         packed.slice(cube, cube.with_suffix(".gcode"))
 
 
+def test_an_app_that_is_not_there_names_its_config_key(orca: OrcaSlicer, tmp_path: Path) -> None:
+    missing = OrcaSlicer(tmp_path / "missing", None, orca.saved_presets, orca.choice)
+    with pytest.raises(PrinterError, match=r"no OrcaSlicer at .*missing.*set slicer\.orca_app"):
+        missing.library()
+
+
 def _config(orca: OrcaSlicer, tmp_path: Path, printer: str = "") -> str:
     config = tmp_path / "config.toml"
     config.write_text(

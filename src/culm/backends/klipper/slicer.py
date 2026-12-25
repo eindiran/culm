@@ -82,6 +82,11 @@ class OrcaSlicer:
             )
         )
         if not vendors:
+            if not self.executable.expanduser().is_file():
+                raise PrinterError(
+                    f"no OrcaSlicer at {self.executable}: set slicer.orca_app in the config "
+                    "to the directory it is installed in"
+                )
             raise PrinterError(
                 f"no OrcaSlicer presets as JSON files in {root}: set slicer.orca_profiles "
                 "in the config to resources/profiles of a checkout of OrcaSlicer's source "
