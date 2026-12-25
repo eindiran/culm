@@ -224,12 +224,23 @@ class Moonraker:
             connection.close()
         match answer:
             case {"item": dict(item)}:
-                if item.get("size") != size:
-                    raise PrinterError(
-                        f"{name} is {item.get('size')} bytes on the printer, {size} locally"
-                    )
-                return {str(key): value for key, value in item.items()}
+                # epistem/moonraker-upload-answer-may-lack-size.md
+                stored = item["size"] if "size" in item else self._stored_size(name)
+                if stored != size:
+                    raise PrinterError(f"{name} is {stored} bytes on the printer, {size} locally")
+                return {**{str(key): value for key, value in item.items()}, "size": size}
         raise PrinterError(f"Moonraker's answer to the upload of {name} names no stored file")
+
+    def _stored_size(self, name: str) -> int | None:
+        """
+        The size of the file `name` in the `gcodes` root, or None when it is not listed.
+        """
+        listed = self.request("GET", "/server/files/list", query={"root": "gcodes"})
+        for entry in listed if isinstance(listed, list) else ():
+            match entry:
+                case {"path": str(path), "size": int(size)} if path == name:
+                    return size
+        return None
 
     def fetch(self, url: str) -> tuple[str, bytes]:
         """

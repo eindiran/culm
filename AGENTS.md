@@ -40,6 +40,7 @@ on what it covers.
 - `epistem/mcp-server-run-against-h2s.md`: Which tools of culm mcp have run against the H2S
 - `epistem/mcp-wait-cap-under-client-timeout.md`: MCP clients' tool timeouts against the 300 s wait cap of culm mcp
 - `epistem/moonraker-upload-answer-has-no-result.md`: Moonraker's answer to a file upload has no result key
+- `epistem/moonraker-upload-answer-may-lack-size.md`: Older Moonraker versions leave the file's size out of the upload answer
 - `epistem/ntfy-file-and-text-in-one-request.md`: ntfy.sh takes a file and its text in one request
 - `epistem/orcaslicer-app-packs-its-presets.md`: OrcaSlicer 2.5.4 ships its presets as packed .opc files
 - `epistem/orcaslicer-cli-slice-for-klipper.md`: What OrcaSlicer's command line does in a slice for a Klipper printer

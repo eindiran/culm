@@ -78,6 +78,10 @@ class FakeMoonraker:
     """
     Whether an upload is reported one byte shorter than it arrived.
     """
+    states_size: bool = True
+    """
+    Whether the answer to an upload has the file's size, which Moonraker v0.7.1 leaves out.
+    """
     requests: list[str] = field(default_factory=list)
     """
     Method and target of each request, in order.
@@ -169,7 +173,12 @@ class FakeMoonraker:
             return self._query(json.loads(body)["objects"])
         if path == "/server/files/list":
             return 200, [
-                {"path": name, "size": len(data), "modified": 1.0, "permissions": "rw"}
+                {
+                    "path": name,
+                    "size": len(data) - self.stores_short,
+                    "modified": 1.0,
+                    "permissions": "rw",
+                }
                 for name, data in self.files.items()
             ]
         if path == "/server/files/metadata":
@@ -236,9 +245,9 @@ class FakeMoonraker:
         if not matches:
             return 422, "File checksum mismatch"
         self.files[filename] = data
-        size = len(data) - self.stores_short
+        size = {"size": len(data) - self.stores_short} if self.states_size else {}
         return 201, {
-            "item": {"path": filename, "root": fields["root"].decode(), "size": size},
+            "item": {"path": filename, "root": fields["root"].decode(), **size},
             "print_started": fields["print"] == b"true",
             "print_queued": False,
             "action": "create_file",

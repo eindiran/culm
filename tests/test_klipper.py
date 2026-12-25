@@ -229,6 +229,18 @@ def test_an_upload_arrives_whole_with_its_checksum(
         klipper(moonraker).upload(local, "part.gcode.3mf")
 
 
+def test_an_upload_answer_without_a_size_is_checked_against_the_file_list(
+    moonraker: FakeMoonraker, tmp_path: Path
+) -> None:
+    local = tmp_path / "part.gcode"
+    local.write_bytes(b"G1 X1\n")
+    moonraker.states_size = False
+    assert klipper(moonraker).upload(local, "part.gcode") == StoredFile("part.gcode", 6)
+    moonraker.stores_short = True
+    with pytest.raises(PrinterError, match=r"5 bytes on the printer, 6 locally"):
+        klipper(moonraker).upload(local, "part.gcode")
+
+
 def test_status_says_whether_the_printer_can_take_a_job(
     moonraker: FakeMoonraker, config: Callable[..., str]
 ) -> None:
