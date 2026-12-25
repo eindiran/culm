@@ -46,6 +46,7 @@ on what it covers.
 - `epistem/moonraker-upload-answer-may-lack-size.md`: Older Moonraker versions leave the file's size out of the upload answer
 - `epistem/ntfy-file-and-text-in-one-request.md`: ntfy.sh takes a file and its text in one request
 - `epistem/orcaslicer-app-packs-its-presets.md`: OrcaSlicer 2.5.4 ships its presets as packed .opc files
+- `epistem/orcaslicer-cli-slice-for-bambu.md`: What OrcaSlicer's command line writes for a Bambu printer
 - `epistem/orcaslicer-cli-slice-for-klipper.md`: What OrcaSlicer's command line does in a slice for a Klipper printer
 - `epistem/orcaslicer-install-layout-on-windows.md`: Where OrcaSlicer is installed on Windows
 - `epistem/paho-name-match-uses-dialed-host.md`: paho-mqtt matches a certificate only against the host it dials

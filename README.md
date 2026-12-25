@@ -10,7 +10,7 @@ backend:
 
 | Backend | Printer | Slicer |
 | --- | --- | --- |
-| `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) |
+| `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) or OrcaSlicer |
 | `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
 
 ## Install
@@ -31,12 +31,12 @@ pre-commit install
 | `bambu` | Access code | `~/.config/culm/access_code`. The printer shows it under Settings > LAN Only |
 | `bambu` | Printer preset | `machine` under `[slicer]` in the config, or `--machine`, such as `Bambu Lab H2S 0.4 nozzle` |
 | `bambu` | USB drive | In the printer, which refuses uploads without one |
-| `bambu` | Bambu Studio | Installed: it slices, and its CA certificates verify the printer. `ca_file` in the config names another copy |
+| `bambu` | Bambu Studio or OrcaSlicer | Installed: it slices, and its CA certificates verify the printer. `ca_file` in the config names another copy. `bambu_slicer = "orca"` under `[slicer]`, or `--slicer orca`, slices with OrcaSlicer |
 | `bambu` | [ffmpeg](https://ffmpeg.org) | On `PATH` for `snapshot`, with LAN Only Liveview on at the printer |
 | `klipper` | Access to Moonraker | This machine among Moonraker's [`trusted_clients`](https://moonraker.readthedocs.io/en/latest/configuration/#authorization), or its API key in the printer's `api_key_file` |
 | `klipper` | `printer.cfg` | The sections [Moonraker requires](https://moonraker.readthedocs.io/en/latest/installation/#klipper-configuration-requirements) |
 | `klipper` | Printer preset | `machine` in the printer's table, or `--machine`, such as `Voron 2.4 350 0.4 nozzle` |
-| `klipper` | OrcaSlicer | Installed, for `slice`. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
+| Both | OrcaSlicer | Installed, to slice with it. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
 | `klipper` | Filament | [Happy Hare](https://github.com/moggieuk/Happy-Hare)'s gate map, or the active spool in [Spoolman](https://github.com/Donkie/Spoolman). Without them `--loaded-filament` names it |
 | `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url`. `snapshot_key_file` holds the key of a camera that wants one as `X-Api-Key` |
 | Both | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |

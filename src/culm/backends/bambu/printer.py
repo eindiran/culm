@@ -31,7 +31,7 @@ from culm.backends.bambu.job import (
     slice_problems,
 )
 from culm.backends.bambu.session import PrinterSession
-from culm.backends.bambu.slicer import SLICED_SUFFIX, StudioSlicer
+from culm.backends.bambu.slicer import SLICED_SUFFIX, VENDOR, StudioSlicer
 from culm.backends.bambu.status import IDLE_STATES, as_document, filaments_of, status_of
 from culm.backends.bambu.storage import Storage
 from culm.backends.base import (
@@ -47,6 +47,8 @@ from culm.backends.base import (
 )
 from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, contradiction
+from culm.orca import OrcaSlicer
+from culm.presets import ORCA
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -195,7 +197,8 @@ class BambuLink(Link):
 @dataclass(frozen=True)
 class BambuPrinter(Printer):
     """
-    A Bambu Lab printer on the LAN. Jobs are `.gcode.3mf` files as Bambu Studio writes them.
+    A Bambu Lab printer on the LAN. Jobs are `.gcode.3mf` files, as Bambu Studio and
+    OrcaSlicer write them.
     """
 
     backend: ClassVar[str] = "bambu"
@@ -207,15 +210,20 @@ class BambuPrinter(Printer):
     access_code_file: Path = DEFAULT_ACCESS_CODE_FILE
     ca_file: Path = DEFAULT_CA_FILE
 
-    def slicer(self, settings: SlicerSettings, chosen: Mapping[str, str]) -> StudioSlicer:
+    def slicer(
+        self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
+    ) -> StudioSlicer | OrcaSlicer:
         """
-        Bambu Studio with the presets of the config's `[slicer]` table, or of `chosen`.
+        Bambu Studio or OrcaSlicer, with the presets of the config's `[slicer]` table or of
+        `chosen`. Both have the presets for Bambu printers under the same names.
         """
         choice = dataclasses.replace(settings.choice, **chosen)
-        layout, app = apps.studio(), settings.studio_app.expanduser()
+        if (app or settings.bambu_slicer) == ORCA:
+            return OrcaSlicer.installed(settings, choice, vendor=VENDOR, into_3mf=True)
+        layout, directory = apps.studio(), settings.studio_app.expanduser()
         return StudioSlicer(
-            app / layout.executable,
-            app / layout.resources / "profiles",
+            directory / layout.executable,
+            directory / layout.resources / "profiles",
             settings.saved_presets,
             choice,
         )

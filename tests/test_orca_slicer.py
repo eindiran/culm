@@ -1,17 +1,19 @@
 """
-Tests for slicing for a Klipper printer, with OrcaSlicer replaced by a fake.
+Tests for slicing with OrcaSlicer, for a Klipper and a Bambu printer, with a fake OrcaSlicer.
 """
 
 import dataclasses
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from culm import apps, cli
+from culm.backends.bambu.job import read_job
 from culm.backends.klipper.printer import KlipperPrinter
-from culm.backends.klipper.slicer import OrcaSlicer
 from culm.errors import PrinterError
+from culm.orca import OrcaSlicer
 from culm.presets import PresetChoice, SlicerSettings
 from fakes import fake_program, toml_string
 
@@ -51,6 +53,20 @@ VENDORS = {
             "filament_type": ["PLA+"],
         },
     },
+    "BBL": {
+        "machine/Bambu One 0.4.json": {
+            "name": "Bambu One 0.4",
+            "instantiation": "true",
+            "printer_model": "Bambu One",
+            "default_print_profile": "Standard @BBL",
+            "default_bed_type": "Textured PEI Plate",
+        },
+        "process/Standard @BBL.json": {
+            "name": "Standard @BBL",
+            "instantiation": "true",
+            "compatible_printers": ["Bambu One 0.4"],
+        },
+    },
     "OrcaFilamentLibrary": {
         "filament/Generic PLA @System.json": {
             "name": "Generic PLA @System",
@@ -63,7 +79,7 @@ VENDORS = {
 # Stands in for OrcaSlicer. It writes G-code whose comments hold what it was given, and
 # fails as OrcaSlicer does for the model big.stl.
 FAKE_ORCA = """
-import json, sys
+import hashlib, json, sys, zipfile
 from pathlib import Path
 args = sys.argv[1:]
 if args[-1].endswith("big.stl"):
@@ -90,7 +106,23 @@ lines = [
     "; nozzle_diameter = 0.4",
     "; printer_model = " + presets["machine"]["printer_model"],
 ]
-(outdir / "plate_1.gcode").write_text("\\n".join(lines) + "\\n")
+gcode = "\\n".join(lines) + "\\n"
+(outdir / "plate_1.gcode").write_text(gcode)
+if "--export-3mf" in args:
+    block = "; CONFIG_BLOCK_START\\n; filament_density = 1.25\\n" + gcode + "; CONFIG_BLOCK_END\\n"
+    names = ("bed_temperature_too_high_than_filament", "not_generate_timelapse")
+    names += ("the_actual_nozzle_hrc_smaller_than_the_required_nozzle_hrc",) * 2
+    warnings = "".join(f'<warning msg="{name}" level="3"/>' for name in names)
+    info = (
+        '<config><plate><metadata key="index" value="1"/>'
+        '<metadata key="prediction" value="510"/><metadata key="weight" value="3.09"/>'
+        '<filament id="1" type="PLA"/>' + warnings + "</plate></config>"
+    )
+    with zipfile.ZipFile(outdir / args[args.index("--export-3mf") + 1], "w") as archive:
+        archive.writestr("Metadata/plate_1.gcode", block)
+        digest = hashlib.md5(block.encode()).hexdigest()
+        archive.writestr("Metadata/plate_1.gcode.md5", digest)
+        archive.writestr("Metadata/slice_info.config", info)
 """
 
 
@@ -158,7 +190,11 @@ def test_a_printer_presets_parents_and_filaments_come_from_its_own_vendor(
 def test_the_library_lists_every_vendors_printers_and_one_printers_presets(
     orca: OrcaSlicer,
 ) -> None:
-    assert orca.library().names("machine") == ["Aardvark 0.4", "Acme One 0.4"]
+    assert orca.library().names("machine") == [
+        "Aardvark 0.4",
+        "Acme One 0.4",
+        "Bambu One 0.4",
+    ]
     assert orca.library("Acme One 0.4").names("process", saved=False) == ["Standard @Acme"]
     with pytest.raises(PrinterError, match="no machine preset named 'Acme Two'"):
         orca.library("Acme Two")
@@ -284,8 +320,77 @@ def test_culm_presets_lists_the_presets_of_the_printers_slicer(
     assert cli.run(["presets", "machine", config]).document["presets"] == [
         "Aardvark 0.4",
         "Acme One 0.4",
+        "Bambu One 0.4",
     ]
     listed = cli.run(["presets", "process", "--machine=Acme One 0.4", config])
     assert listed.document["presets"] == ["Standard @Acme"]
     with pytest.raises(PrinterError, match="no printer preset: pass --machine or set machine"):
         cli.run(["slice", str(cube), config])
+
+
+@pytest.fixture
+def bambu(orca: OrcaSlicer, tmp_path: Path) -> Callable[..., str]:
+    """
+    Factory for the `--config` option of a file for a Bambu printer and the fake OrcaSlicer.
+    """
+
+    def write(more: str = "") -> str:
+        config = tmp_path / "bambu.toml"
+        config.write_text(
+            f'host = "printer.test"\n[slicer]\nmachine = "Bambu One 0.4"\n{more}\n'
+            f"orca_app = {toml_string(orca.executable.parent)}\n"
+            f"orca_profiles = {toml_string(orca.profiles)}\n"
+            f"studio_app = {toml_string(tmp_path / 'No Studio.app')}\n",
+            encoding="utf-8",
+        )
+        return f"--config={config}"
+
+    return write
+
+
+@pytest.mark.parametrize(
+    ("options", "key"), [(["--slicer=orca"], ""), ([], 'bambu_slicer = "orca"')]
+)
+def test_orcaslicer_slices_into_a_3mf_for_a_bambu_printer(
+    bambu: Callable[..., str], cube: Path, options: list[str], key: str
+) -> None:
+    argv = ["slice", str(cube), "--filament=Generic PLA @System", bambu(key)]
+    result = cli.run([*argv, *options])
+    output = cube.with_name("cube.gcode.3mf")
+    assert (result.code, result.document["problems"]) == (0, [])
+    assert (result.document["slicer"], result.document["output"]) == ("OrcaSlicer", str(output))
+    # The routine warning is left out, and one that repeats is given once.
+    assert result.document["warnings"] == [
+        "not generate timelapse",
+        "the filament needs a harder nozzle than the printer preset has",
+    ]
+    job = read_job(output)
+    assert (job.printer_model, job.print_seconds) == ("Bambu One", 510)
+
+
+def test_bambu_studio_slices_for_a_bambu_printer_unless_the_config_says_otherwise(
+    bambu: Callable[..., str], cube: Path
+) -> None:
+    argv = ["slice", str(cube), "--filament=Generic PLA @System"]
+    with pytest.raises(PrinterError, match=r"No Studio\.app"):
+        cli.run([*argv, bambu()])
+    with pytest.raises(PrinterError, match=r"No Studio\.app"):
+        cli.run([*argv, bambu('bambu_slicer = "orca"'), "--slicer=studio"])
+    with pytest.raises(PrinterError, match="bambu_slicer must be one of studio, orca"):
+        cli.run([*argv, bambu('bambu_slicer = "cura"')])
+
+
+def test_presets_of_orcaslicer_for_a_bambu_printer_are_bambus_and_the_shared_ones(
+    bambu: Callable[..., str],
+) -> None:
+    config = bambu('bambu_slicer = "orca"')
+    assert cli.run(["presets", "machine", config]).document["presets"] == ["Bambu One 0.4"]
+    filaments = cli.run(["presets", "filament", "--machine=Bambu One 0.4", config])
+    assert filaments.document["presets"] == ["Generic PLA @System"]
+
+
+def test_bambu_studio_does_not_slice_for_a_klipper_printer(
+    orca: OrcaSlicer, cube: Path, tmp_path: Path
+) -> None:
+    with pytest.raises(PrinterError, match="with OrcaSlicer only"):
+        cli.run(["slice", str(cube), "--slicer=studio", _config(orca, tmp_path)])

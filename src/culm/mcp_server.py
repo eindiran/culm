@@ -36,7 +36,8 @@ ask the user. Never assume PLA or any other material.
 
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
 user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
-printer, a .gcode with OrcaSlicer for a Klipper printer.
+printer, or with OrcaSlicer where the user chose it, and a .gcode with OrcaSlicer for a
+Klipper printer.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament, its
 nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
@@ -70,6 +71,13 @@ Preset = Annotated[
     Field(
         description="Preset name, as list_presets gives it, or the absolute path of a preset "
         ".json file that holds what differs from the preset it inherits."
+    ),
+]
+Slicer = Annotated[
+    Literal["studio", "orca"] | None,
+    Field(
+        description="Bambu Studio or OrcaSlicer, when the user asked for one (default: the "
+        "config's). A Klipper printer takes only orca."
     ),
 ]
 LoadedFilament = Annotated[
@@ -167,13 +175,15 @@ class _Tools:
         machine: Annotated[
             str | None, Field(description="Only presets for this printer preset.")
         ] = None,
+        slicer: Slicer = None,
     ) -> dict[str, Any]:
         """
-        The presets the printer's slicer ships (Bambu Studio, or OrcaSlicer for a Klipper
-        printer) and, in `saved`, the ones the user saved in it: printer presets, or process
-        or filament presets.
+        The presets the printer's slicer ships and, in `saved`, the ones the user saved in it:
+        printer presets, or process or filament presets.
         """
-        return self.run("presets", *([f"--machine={machine}"] if machine else []), "--", kind)
+        options = {"--machine": machine, "--slicer": slicer}
+        chosen = [f"{name}={value}" for name, value in options.items() if value]
+        return self.run("presets", *chosen, "--", kind)
 
     @_tool(_WRITE)
     def slice_model(  # noqa: PLR0913 - one parameter for each option of the command
@@ -199,10 +209,11 @@ class _Tools:
         bed_type: Annotated[
             str | None, Field(description="Build plate (default: the printer model's).")
         ] = None,
+        slicer: Slicer = None,
     ) -> dict[str, Any]:
         """
-        Slice a model for the printer and check the result: into a .gcode.3mf with Bambu
-        Studio for a Bambu printer, into a .gcode with OrcaSlicer for a Klipper printer.
+        Slice a model for the printer and check the result: into a .gcode.3mf for a Bambu
+        printer, into a .gcode for a Klipper printer. `slicer` says what sliced it.
         `job` has the print time, filament weight and type, and the first layer's nozzle and
         bed temperatures in degrees Celsius; `problems` and `warnings` say what is wrong.
         The process preset defaults to the printer preset's. For a custom preset, `changes`
@@ -214,6 +225,7 @@ class _Tools:
             "--process": process,
             "--filament": filament,
             "--bed-type": bed_type,
+            "--slicer": slicer,
         }
         chosen = [f"{name}={value}" for name, value in options.items() if value]
         # The slicer gets no longer than any other call waits.

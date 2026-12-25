@@ -33,6 +33,8 @@ if TYPE_CHECKING:
 
 NAME = "Bambu Studio"
 SLICED_SUFFIX = ".gcode.3mf"
+# The vendor directory of the presets for Bambu printers, in Bambu Studio and OrcaSlicer.
+VENDOR = "BBL"
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,7 @@ class StudioSlicer:
         """
         The presets this Bambu Studio ships for Bambu printers and the ones saved in it.
         """
-        return Library(NAME, (self.profiles / "BBL",), self.saved_presets)
+        return Library(NAME, (self.profiles / VENDOR,), self.saved_presets)
 
     def slice(self, model: Path, output: Path, timeout_s: float = SLICE_TIMEOUT_S) -> SliceReport:
         """

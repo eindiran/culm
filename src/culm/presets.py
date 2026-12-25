@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 
 SLICE_TIMEOUT_S = 600.0
 KINDS = ("machine", "process", "filament")
+# The slicers by the names that the config and --slicer give them.
+STUDIO, ORCA = SLICERS = ("studio", "orca")
 # Keys that describe a preset file and are not settings of the preset that includes it.
 _TEMPLATE_META = frozenset({"name", "type", "from", "instantiation", "setting_id"})
 # Keys of a custom preset that say what it is and where it came from, and change no setting.
@@ -81,6 +83,10 @@ class SlicerSettings:
     """
 
     choice: PresetChoice = PresetChoice()
+    bambu_slicer: str = STUDIO
+    """
+    The slicer for a Bambu printer: one of `SLICERS`.
+    """
     studio_app: Path = field(default_factory=lambda: apps.studio().app)
     """
     Bambu Studio's app directory.
