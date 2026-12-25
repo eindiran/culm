@@ -32,6 +32,9 @@ printer and its `backend`, `bambu` or `klipper`.
 5. Call `wait_job` with the `job` that `print_file` returned, again while `timed_out` is
    true. If `print_file` returned the `state` `idle`, `finished`, `failed` or `cancelled`
    and the job before had the same name, first call `printer_status` until `idle` is false.
+6. When the user wants the first layer checked on a `klipper` printer, call `pause_job` with
+   `after_layer` 1 and the `job` right after `print_file`, again while `timed_out` is true.
+   Take a `snapshot` and show it to the user. Resume the job once they say the layer is good.
 
 ## Rules
 

@@ -24,7 +24,7 @@ from culm.errors import PrinterError
 from culm.text import SETTINGS_ENCODING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Generator, Iterator, Mapping
     from pathlib import Path
 
 DEFAULT_PORT = 7125
@@ -244,6 +244,28 @@ class Moonraker:
                 case {"path": str(path), "size": int(size)} if path == name:
                     return size
         return None
+
+    def download(self, name: str) -> Generator[bytes]:
+        """
+        The content of the file at the path `name` in the `gcodes` root, in pieces.
+
+        The request ends when the caller closes the generator.
+        """
+        connection = self._connection(self.timeout_s)
+        try:
+            target = f"/server/files/gcodes/{quote(name)}"
+            connection.request("GET", target, headers=self._headers())
+            response = connection.getresponse()
+            if response.status != HTTPStatus.OK:
+                raise MoonrakerError(
+                    f"Moonraker answered {response.status} for {name}", response.status
+                )
+            while piece := response.read(_CHUNK_BYTES):
+                yield piece
+        except (OSError, http.client.HTTPException) as e:
+            raise PrinterError(f"cannot read {name} from {self.where}: {e}") from e
+        finally:
+            connection.close()
 
     def fetch(self, url: str) -> tuple[str, bytes]:
         """

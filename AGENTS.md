@@ -36,6 +36,7 @@ on what it covers.
 - `epistem/job-limits-off-by-default.md`: Per-job limits in the printing tool are off until the user sets them
 - `epistem/klipper-backend-run-against-virtual-printer.md`: What the klipper backend did against a simulated Klipper printer
 - `epistem/klipper-faults-against-virtual-printer.md`: What Moonraker answers when Klipper is shut down, stopped or restarting
+- `epistem/klipper-pause-after-layer-lags-a-move.md`: Where a job stands once culm pause --after-layer has paused it
 - `epistem/linux-commands-run-against-h2s.md`: Which culm commands have run against the H2S from Linux
 - `epistem/mcp-sdk-runs-sync-tools-in-threads.md`: The MCP Python SDK runs a tool that is a plain function in a worker thread
 - `epistem/mcp-server-run-against-h2s.md`: Which tools of culm mcp have run against the H2S

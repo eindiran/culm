@@ -56,7 +56,7 @@ pre-commit install
 | `culm check FILE` | Lists what keeps the printer from starting a sliced file. `--loaded-filament TYPE`, here and for `print`, names a filament the printer does not know |
 | `culm print FILE --user-approved` | Runs the same checks, uploads the file, starts the print |
 | `culm watch` | Follows a job until the printer is idle. `--job NAME` waits for the job `print` named |
-| `culm pause`, `resume`, `stop` | Controls the current job |
+| `culm pause`, `resume`, `stop` | Controls the current job. `pause --after-layer 1` pauses once the first layer is done (`klipper`) |
 | `culm home` | Homes every axis (`klipper`) |
 | `culm level` | Runs `Z_TILT_ADJUST` or `QUAD_GANTRY_LEVEL` and prints the probed ranges (`klipper`) |
 | `culm snapshot [IMAGE]` | Saves one camera frame as a `.jpg` file, or for `bambu` a `.png` |

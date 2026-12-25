@@ -10,6 +10,7 @@ a health message.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import re
 import time
@@ -46,7 +47,7 @@ from culm.backends.klipper.filament import (
     in_use,
     spool_of,
 )
-from culm.backends.klipper.gcode import SUFFIX, GcodeJob, read_gcode, tools_of
+from culm.backends.klipper.gcode import SUFFIX, GcodeJob, layer_end, read_gcode, tools_of
 from culm.backends.klipper.moonraker import DEFAULT_PORT, Moonraker, MoonrakerError, read_api_key
 from culm.backends.klipper.slicer import OrcaSlicer
 from culm.errors import PrinterError
@@ -138,6 +139,8 @@ class KlipperLink(Link):
         self._objects: Mapping[str, object] = {}
         # The slicer's print time of each file that was seen printing, in seconds.
         self._estimates: dict[str, float | None] = {}
+        # Where layers end in the files that were seen printing, by file and layer.
+        self._layer_ends: dict[tuple[str, int], int] = {}
         self._poll_at = 0.0
         self._server: Mapping[str, object] = {}
         self._info: Mapping[str, object] = {}
@@ -421,6 +424,27 @@ class KlipperLink(Link):
         Pause the job: Klipper runs its PAUSE macro.
         """
         return self._command("pause")
+
+    def layer_done(self, layer: int) -> bool:
+        """
+        Whether Klipper has read the job's file past the end of layer `layer`.
+
+        Klipper knows the layer only from a slicer that sends it, so the end is looked up in
+        the file on the printer: epistem/klipper-pause-after-layer-lags-a-move.md
+        """
+        status = self.status
+        if status.state is not JobState.PRINTING or not status.job:
+            return False
+        key = (status.job, layer)
+        if key not in self._layer_ends:
+            with contextlib.closing(self._api.download(status.job)) as pieces:
+                end, layers = layer_end(pieces, layer)
+            if end is None:
+                marks = f"marks {layers} layers" if layers else "does not mark its layers"
+                raise PrinterError(f"{status.job} {marks}: it cannot pause after layer {layer}")
+            self._layer_ends[key] = end
+        read = whole(self._object("virtual_sdcard").get("file_position"))
+        return read is not None and read >= self._layer_ends[key]
 
     def resume(self) -> Reply:
         """

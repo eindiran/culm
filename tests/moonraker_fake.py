@@ -157,6 +157,9 @@ class FakeMoonraker:
         if status == 201:
             # The answer to an upload: epistem/moonraker-upload-answer-has-no-result.md
             self._send(request, 201, json.dumps(result).encode(), "application/json")
+        elif status == 206:
+            # The content of a file, which goes out as it is.
+            self._send(request, 200, result, "text/plain")  # ty: ignore[invalid-argument-type]
         elif status == 200:
             self._send(request, 200, json.dumps({"result": result}).encode(), "application/json")
         else:
@@ -215,6 +218,9 @@ class FakeMoonraker:
         if path == "/server/gcode_store":
             entries = [{"message": m, "time": t, "type": "response"} for t, m in self.console]
             return 200, {"gcode_store": entries}
+        if method == "GET" and path.startswith("/server/files/gcodes/"):
+            stored = self.files.get(unquote(path.removeprefix("/server/files/gcodes/")))
+            return (404, "No such file") if stored is None else (206, stored)
         if path == "/server/webcams/list":
             return 200, {"webcams": self.webcams}
         if method == "POST" and path.startswith("/printer/print/"):

@@ -18,6 +18,7 @@ from culm.errors import PrinterError
 from culm.filament import bed_temperature, nozzle_temperature
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from pathlib import Path
 
 SUFFIX = ".gcode"
@@ -32,6 +33,9 @@ _TOOL_PARAMETER = re.compile(
     rb"\n[ \t]*(?:MMU_CHANGE_TOOL\w*[^;\n]*?\bTOOL|\w+[^;\n]*?\bINITIAL_TOOL)=(\d{1,3})\b",
     re.IGNORECASE,
 )
+# The comment with which a slicer begins a layer: OrcaSlicer and PrusaSlicer, Cura, and
+# Bambu Studio.
+_LAYER = re.compile(rb"\n(?:;LAYER_CHANGE|;LAYER:-?\d+|; CHANGE_LAYER)[ \t]*(?=\r?\n)")
 _UNIT_SECONDS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
 _DURATION_PART = re.compile(r"(\d+)\s*([dhms])")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -89,6 +93,25 @@ def _selected(lines: bytes) -> set[int]:
     if b"tool=" in lines.lower():
         found += _TOOL_PARAMETER.findall(after_newline)
     return {int(tool) for tool in found}
+
+
+def layer_end(pieces: Iterable[bytes], layer: int) -> tuple[int | None, int]:
+    """
+    Where in a G-code file, given in `pieces`, the first `layer` layers end, in bytes, and
+    how many layers were found up to there.
+
+    The place is None when no layer follows. Takes no more pieces than it needs.
+    """
+    begun, offset, rest = 0, 0, b""
+    for piece in pieces:
+        whole_lines, newline, rest = (rest + piece).rpartition(b"\n")
+        lines = whole_lines + newline
+        for found in _LAYER.finditer(b"\n" + lines):
+            begun += 1
+            if begun > layer:
+                return offset + found.start(), layer
+        offset += len(lines)
+    return None, begun
 
 
 def _seconds(text: str | None) -> int | None:
