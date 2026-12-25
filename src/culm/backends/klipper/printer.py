@@ -574,7 +574,7 @@ class KlipperLink(Link):
             raise NotImplementedError("saving a Klipper camera frame as PNG: name the image .jpg")
         check_image(output, _JPEG_SUFFIXES)
         url = self._snapshot_url()
-        content_type, frame = self._api.fetch(url)
+        content_type, frame = self._api.fetch(url, self._printer.snapshot_key())
         if content_type != "image/jpeg" or not frame:
             raise PrinterError(
                 f"no camera frame: {url} answered {content_type}, {len(frame)} bytes"
@@ -626,6 +626,11 @@ class KlipperPrinter(Printer):
             str,
             "address of one camera frame (default: the first webcam Moonraker lists)",
         ),
+        Option(
+            "snapshot_key_file",
+            Path,
+            "file that holds the key the camera at snapshot_url takes in an X-Api-Key header",
+        ),
         Option("model", str, "the printer model a sliced file has to name"),
         Option("machine", str, "OrcaSlicer printer preset that culm slice uses"),
         Option("process", str, "OrcaSlicer process preset (default: the printer preset's)"),
@@ -637,6 +642,7 @@ class KlipperPrinter(Printer):
     https: bool = False
     api_key_file: Path | None = None
     snapshot_url: str | None = None
+    snapshot_key_file: Path | None = None
     model: str | None = None
     machine: str | None = None
     process: str | None = None
@@ -665,6 +671,19 @@ class KlipperPrinter(Printer):
             self.host, self.port, https=self.https, api_key=key, timeout_s=self.timeout_s
         )
 
+    def snapshot_key(self) -> str | None:
+        """
+        The camera's key, if the printer has a file for one.
+
+        It belongs to `snapshot_url`, so without one it is an error: the key must not go to
+        whatever address Moonraker lists.
+        """
+        if self.snapshot_key_file is None:
+            return None
+        if self.snapshot_url is None:
+            raise PrinterError("snapshot_key_file needs snapshot_url, the address the key is for")
+        return read_api_key(self.snapshot_key_file.expanduser())
+
     def link(self) -> KlipperLink:
         """
         Ask Moonraker for the printer's status.
@@ -673,9 +692,10 @@ class KlipperPrinter(Printer):
 
     def preflight(self) -> None:
         """
-        Raise `PrinterError` for an API key file that cannot be used.
+        Raise `PrinterError` for a key file that cannot be used.
         """
         self.api()
+        self.snapshot_key()
 
     def files(self) -> list[StoredFile]:
         """

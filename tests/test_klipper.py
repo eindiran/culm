@@ -449,6 +449,36 @@ def test_snapshot_saves_the_frame_of_the_first_webcam_that_is_on(
         cli.run(["snapshot", str(image), config()])
 
 
+def test_the_cameras_key_goes_to_the_camera_alone(
+    moonraker: FakeMoonraker, config: Callable[..., str], tmp_path: Path
+) -> None:
+    image, key = tmp_path / "bed.jpg", tmp_path / "camera_key"
+    key.write_text("camera-key\n", encoding="utf-8")
+    moonraker.camera_key = "camera-key"
+    url = f'snapshot_url = "http://127.0.0.1:{moonraker.port}/webcam/own"\n'
+    with pytest.raises(PrinterError, match=r"answered 401 .*snapshot_key_file"):
+        cli.run(["snapshot", str(image), config(url)])
+    key_file = f"snapshot_key_file = {toml_string(key)}"
+    cli.run(["snapshot", str(image), config(url + key_file)])
+    assert (image.read_bytes(), moonraker.camera_keys) == (FRAME, [None, "camera-key"])
+    moonraker.webcams = [{"name": "bed", "enabled": True, "snapshot_url": "/webcam/listed"}]
+    with pytest.raises(PrinterError, match="needs snapshot_url"):
+        cli.run(["snapshot", str(image), config(key_file)])
+    assert len(moonraker.camera_keys) == 2
+
+
+def test_moonrakers_key_does_not_go_to_the_camera(
+    moonraker: FakeMoonraker, config: Callable[..., str], tmp_path: Path
+) -> None:
+    key = tmp_path / "api_key"
+    key.write_text("moonraker-key\n", encoding="utf-8")
+    moonraker.api_key = "moonraker-key"
+    url = f'snapshot_url = "http://127.0.0.1:{moonraker.port}/webcam/own"\n'
+    options = f"{url}api_key_file = {toml_string(key)}"
+    cli.run(["snapshot", str(tmp_path / "bed.jpg"), config(options)])
+    assert moonraker.camera_keys == [None]
+
+
 def test_the_printers_own_snapshot_address_is_used_before_moonrakers_list(
     moonraker: FakeMoonraker, config: Callable[..., str], tmp_path: Path
 ) -> None:

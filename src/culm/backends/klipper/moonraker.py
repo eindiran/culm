@@ -267,9 +267,10 @@ class Moonraker:
         finally:
             connection.close()
 
-    def fetch(self, url: str) -> tuple[str, bytes]:
+    def fetch(self, url: str, key: str | None = None) -> tuple[str, bytes]:
         """
-        The content type and the body of an HTTP GET of `url`, without the API key.
+        The content type and the body of an HTTP GET of `url`. Moonraker's API key is not
+        sent. `key` is that of the server at `url`, and goes out as `X-Api-Key`.
 
         Only `http` and `https` addresses are fetched, and no redirect is followed: the
         address comes from the printer's own settings.
@@ -289,13 +290,18 @@ class Moonraker:
             connection = http.client.HTTPConnection(host, port, timeout=self.timeout_s)
         target = quote(parts.path or "/", safe="/%") + (f"?{parts.query}" if parts.query else "")
         try:
-            connection.request("GET", target)
+            connection.request("GET", target, headers={_API_KEY_HEADER: key} if key else {})
             response = connection.getresponse()
             body = response.read(_MOST_BYTES)
         except (OSError, http.client.HTTPException, UnicodeError) as e:
             raise PrinterError(f"cannot fetch {url}: {e}") from e
         finally:
             connection.close()
+        if response.status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN):
+            raise PrinterError(
+                f"{url} answered {response.status} {response.reason}: the camera needs a key in "
+                "snapshot_key_file that it takes as X-Api-Key"
+            )
         if response.status != HTTPStatus.OK:
             raise PrinterError(f"{url} answered {response.status} {response.reason}")
         return response.headers.get_content_type(), body
