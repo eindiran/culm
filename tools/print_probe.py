@@ -19,16 +19,16 @@ from typing import TYPE_CHECKING
 
 import paho.mqtt.client as mqtt
 
-from culm.connection import (
+from culm.backends.bambu.connection import (
     DEFAULT_ACCESS_CODE_FILE,
     DEFAULT_CA_FILE,
     MQTT_PORT,
     USERNAME,
-    PrinterError,
     build_tls_context,
     read_access_code,
     read_serial,
 )
+from culm.errors import PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

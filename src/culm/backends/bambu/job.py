@@ -15,14 +15,17 @@ from dataclasses import dataclass, field
 from typing import IO, TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
-from culm.connection import PrinterError
-from culm.status import IDLE_STATES, external_spool, firmware_module
+from culm.backends.bambu.status import IDLE_STATES, filaments_of, firmware_module
+from culm.backends.base import Limits, limit_problems
+from culm.errors import PrinterError
+from culm.filament import bed_temperature, nozzle_temperature
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from culm.session import PrinterState
+    from culm.backends.bambu.session import PrinterState
+    from culm.filament import Filament
 
 # Bit of the status report's `fun` value that says commands must be signed:
 # epistem/h2s-signature-required-flag.md
@@ -45,16 +48,6 @@ _UNREADABLE = (
     RuntimeError,
     NotImplementedError,
 )
-
-
-@dataclass(frozen=True)
-class Limits:
-    """
-    Per-job limits. None means no limit.
-    """
-
-    max_print_minutes: float | None = None
-    max_filament_grams: float | None = None
 
 
 @dataclass(frozen=True)
@@ -87,11 +80,32 @@ class PrintJob:
         return self.settings.get("printer_model")
 
     @property
+    def nozzle_diameter(self) -> str | None:
+        """
+        The nozzle the file was sliced for, in mm.
+        """
+        return self.settings.get("nozzle_diameter")
+
+    @property
     def bed_type(self) -> str | None:
         """
         The build plate the file was sliced for, such as `Textured PEI Plate`.
         """
         return self.settings.get("curr_bed_type")
+
+    @property
+    def nozzle_temperature(self) -> float | None:
+        """
+        The nozzle temperature of the first layer, in degrees Celsius.
+        """
+        return nozzle_temperature(self.settings)
+
+    @property
+    def bed_temperature(self) -> float | None:
+        """
+        The bed temperature of the first layer, in degrees Celsius.
+        """
+        return bed_temperature(self.settings)
 
 
 @dataclass
@@ -264,24 +278,37 @@ def job_problems(job: PrintJob, state: PrinterState, limits: Limits) -> list[str
             f"the file is sliced for a {job.settings.get('nozzle_diameter')} mm nozzle, "
             f"the printer reports {status.get('nozzle_diameter')} mm"
         )
-    problems.extend(_filament_problems(job, status))
+    problems.extend(_filament_problems(job, state))
     if not job.bed_type:
         problems.append("the file does not say which build plate it was sliced for")
     problems.extend(slice_problems(job))
-    problems.extend(_limit_problems(job, limits))
+    problems.extend(limit_problems(job, limits))
     return problems
 
 
-def _filament_problems(job: PrintJob, status: Mapping[str, object]) -> list[str]:
+def _held(state: PrinterState) -> list[Filament]:
+    """
+    The filaments with a material, without the slots whose spool is gone.
+    """
+    return [held for held in filaments_of(state) if held.material and held.present is not False]
+
+
+def fitting_filaments(job: PrintJob, state: PrinterState) -> list[Filament]:
+    """
+    The filaments the printer holds that are of a material the job uses.
+    """
+    return [held for held in _held(state) if held.material in job.filament_types]
+
+
+def _filament_problems(job: PrintJob, state: PrinterState) -> list[str]:
     if len(job.filament_types) != 1:
         return [f"the file uses {len(job.filament_types)} filaments: this version prints one"]
-    spool = external_spool(status)
-    loaded = spool.get("tray_type") if spool else None
-    if not loaded:
+    if fitting_filaments(job, state):
+        return []
+    materials = [held.statement() for held in _held(state)]
+    if not materials:
         return ["the printer reports no filament type for the external spool"]
-    if loaded != job.filament_types[0]:
-        return [f"the file is sliced for {job.filament_types[0]}, the external spool is {loaded}"]
-    return []
+    return [f"the file is sliced for {job.filament_types[0]}, {', '.join(materials)}"]
 
 
 def slice_problems(job: PrintJob) -> list[str]:
@@ -296,28 +323,6 @@ def slice_problems(job: PrintJob) -> list[str]:
         problems.append("the file has no filament density: the slicer got incomplete presets")
     if job.settings.get("machine_start_gcode", "").startswith(_GENERIC_START_GCODE):
         problems.append("the file has generic start G-code: the slicer got incomplete presets")
-    return problems
-
-
-def _limit_problems(job: PrintJob, limits: Limits) -> list[str]:
-    problems = []
-    if limits.max_print_minutes is not None:
-        if job.print_seconds is None:
-            problems.append("the file does not state its print time, and a time limit is set")
-        elif job.print_seconds > limits.max_print_minutes * 60:
-            minutes, seconds = divmod(job.print_seconds, 60)
-            problems.append(
-                f"the print takes {minutes} min {seconds} s, "
-                f"the limit is {limits.max_print_minutes:g} min"
-            )
-    if limits.max_filament_grams is not None:
-        if job.filament_grams is None:
-            problems.append("the file does not state its filament weight, and a limit is set")
-        elif job.filament_grams > limits.max_filament_grams:
-            problems.append(
-                f"the print uses {job.filament_grams:g} g of filament, "
-                f"the limit is {limits.max_filament_grams:g} g"
-            )
     return problems
 
 

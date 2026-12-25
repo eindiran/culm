@@ -13,14 +13,15 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 
-from culm.connection import DEFAULT_TIMEOUT_S, USERNAME, PrinterError
+from culm.backends.bambu.connection import USERNAME
+from culm.backends.base import DEFAULT_TIMEOUT_S, check_image
+from culm.errors import PrinterError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
 RTSPS_PORT = 322
-IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png")
 _HIDDEN = "<access code>"
 
 
@@ -93,10 +94,7 @@ class Camera:
         Returns the image's size in bytes. An existing `output` is replaced. Raises
         PrinterError when no frame arrives; its message never holds the access code.
         """
-        if output.suffix.lower() not in IMAGE_SUFFIXES:
-            raise PrinterError(f"{output.name}: the image name must end in .jpg or .png")
-        if not output.absolute().parent.is_dir():
-            raise PrinterError(f"no directory {output.absolute().parent} to save the frame in")
+        check_image(output)
         executable = shutil.which(self.ffmpeg)
         if executable is None:
             raise PrinterError(f"{self.ffmpeg} is not installed or not on PATH")

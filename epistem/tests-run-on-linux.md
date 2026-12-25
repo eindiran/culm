@@ -2,8 +2,8 @@
 id = "tests-run-on-linux"
 topic = "The culm tests on Linux under Python 3.12 and 3.14"
 confidence = "high"
-assessed = "2026-12-17"
-judged = "85cb229e39036fe7"
+assessed = "2026-12-22"
+judged = "dcd2683fdb685d66"
 recheck = 'scripts/test-on-linux.sh "$WATCHER_HOST" python:3.12-slim'
 
 [[stem]]
@@ -11,12 +11,12 @@ provenance = "command"
 run = "scripts/test-on-linux.sh \"$WATCHER_HOST\" python:3.12-slim 2>&1 | grep -E '^Python|passed|failed' | sed 's/ in .*//'"
 output = '''
 Python 3.14.11
-175 passed, 4 skipped
+244 passed, 4 skipped
 Python 3.12.16
-175 passed, 4 skipped
+244 passed, 4 skipped
 '''
-observed = "2026-12-17"
-expires = "2027-01-16"
+observed = "2026-12-22"
+expires = "2027-01-21"
 +++
 
 scripts/test-on-linux.sh runs the tests in throwaway containers on a Linux Docker host.

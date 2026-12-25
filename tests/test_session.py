@@ -11,9 +11,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from culm import session as session_module
-from culm.connection import DEFAULT_TIMEOUT_S, PrinterError
-from culm.session import PrinterSession, PrinterState
+from culm.backends.bambu import session as session_module
+from culm.backends.bambu.session import PrinterSession, PrinterState
+from culm.backends.base import DEFAULT_TIMEOUT_S
+from culm.errors import PrinterError
 
 # A report message, as the printer sends it.
 type Report = dict[str, dict[str, object]]

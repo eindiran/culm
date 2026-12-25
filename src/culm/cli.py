@@ -1,6 +1,6 @@
 """
-The `culm` command: status, storage, camera, print jobs and the watcher for a Bambu Lab
-printer on the LAN.
+The `culm` command: status, storage, camera, print jobs and the watcher for a printer on
+the LAN, through the backend of that printer (`culm.backends`).
 
 Each command prints lines for a person, or one JSON document with `--json`; `_EPILOG`
 gives the exit statuses. `print` starts a job only with `--user-approved`:
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import dataclasses
 import json
 import logging
 import math
@@ -26,61 +25,50 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
-from culm.camera import Camera, stream_of
-from culm.config import DEFAULT_CONFIG_FILE, Config, load_config
-from culm.connection import (
-    DEFAULT_TIMEOUT_S,
-    PrinterError,
-    build_tls_context,
-    read_access_code,
+from culm.backends import BACKENDS
+from culm.backends.base import DEFAULT_TIMEOUT_S, JobState, Limits, Link
+from culm.config import (
+    DEFAULT_CONFIG_FILE,
+    MAIN,
+    Config,
+    PrinterEntry,
+    add_printer,
+    load_config,
 )
-from culm.job import (
-    Limits,
-    PrintJob,
-    job_problems,
-    printer_problems,
-    project_file_request,
-    read_job,
-    slice_problems,
-)
+from culm.errors import PrinterError
+from culm.filament import base_material
 from culm.notify import NotifyError, Ntfy, read_topic
-from culm.session import PrinterSession
-from culm.slicer import (
-    KINDS,
-    SLICE_TIMEOUT_S,
-    SLICED_SUFFIX,
-    flatten,
-    preset_names,
-    slice_model,
-)
-from culm.status import IDLE_STATES, as_document, layers, summarize, summary
-from culm.storage import Storage, check_name
+from culm.presets import KINDS, SLICE_TIMEOUT_S
 from culm.watcher import EventLog, Watcher
 from culm.watcher import Settings as WatcherSettings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
+    from culm.backends.base import Job, Printer, Reply, Status
+    from culm.presets import Library
+
 HOST_VARIABLE = "CULM_HOST"
+PRINTER_VARIABLE = "CULM_PRINTER"
 _DESCRIPTION = """\
-Drive a Bambu Lab printer on the LAN: slice a model, check the sliced file against the
-printer, start and follow the print, and look at the bed through the camera.
+Drive a 3D printer on the LAN, a Bambu Lab printer or a Klipper printer behind Moonraker:
+check a sliced file against the printer, start and follow the print, and look at the bed
+through the camera. It also slices the model, with Bambu Studio or OrcaSlicer.
 """
 _EPILOG = """\
 A print, from a model to the finished part:
-  culm slice part.stl
+  culm slice part.stl --filament 'Bambu PETG Basic @BBL H2S'
   culm check part.gcode.3mf
   culm snapshot bed.jpg
   culm print part.gcode.3mf --user-approved
   culm watch --minutes 90
 
 Every command takes --json and then prints one JSON document. The exit status is 0 on
-success, 1 when the printer or a check says no, and 2 for a command line it cannot read.
+success, 1 when the printer or a check says no, 2 for a command line it cannot read, and 3
+when the time of a watch ran out before the job ended.
 """
-# Status fields whose changes `watch` prints.
-_WATCHED = ("gcode_state", "stg_cur", "layer_num", "print_error")
-# The `stg_cur` of a printer that is in no stage of a job. An idle H2S reports -1.
-_NO_STAGE = 255
+# The exit status of a watch whose time ran out.
+_TIMED_OUT = 3
 # The most any number on the command line may be. A wait of more seconds than a clock
 # can count raises OverflowError.
 _MOST = 1_000_000
@@ -92,30 +80,9 @@ class Target:
     The printer a command talks to, and the settings that apply to it.
     """
 
-    host: str
-    access_code: str = field(repr=False)
-    ca_file: Path
-    timeout_s: float
-    limits: Limits
+    printer: Printer
+    limits: Limits = field(default_factory=Limits)
     watcher: WatcherSettings = field(default_factory=WatcherSettings)
-
-    def session(self) -> PrinterSession:
-        """
-        Open an MQTT session with the printer.
-        """
-        return PrinterSession(self.host, self.access_code, self.ca_file, timeout_s=self.timeout_s)
-
-    def storage(self) -> Storage:
-        """
-        Open an FTPS session with the printer's storage.
-        """
-        return Storage(self.host, self.access_code, self.ca_file, timeout_s=self.timeout_s)
-
-    def camera(self) -> Camera:
-        """
-        The printer's camera, with the timeout bounding one snapshot.
-        """
-        return Camera(self.host, self.access_code, timeout_s=self.timeout_s)
 
 
 @dataclass
@@ -129,34 +96,29 @@ class Result:
     lines: list[str] = field(default_factory=list)
 
 
-def _accepted(reply: Mapping[str, object] | None) -> bool:
-    return reply is not None and str(reply.get("result", "")).upper() == "SUCCESS"
-
-
-def _describe(reply: Mapping[str, object] | None) -> str:
-    if reply is None:
-        return "the printer did not reply"
-    shown = [f"{key}={reply[key]}" for key in ("result", "reason", "err_code") if key in reply]
-    return ", ".join(shown) or "the printer's reply has no result"
-
-
-def _job_document(path: Path, job: PrintJob) -> dict[str, object]:
+def _job_document(path: Path, job: Job) -> dict[str, object]:
     return {
         "file": path.name,
         "plate": job.plate,
         "printer_model": job.printer_model,
-        "nozzle_diameter": job.settings.get("nozzle_diameter"),
+        "nozzle_diameter": job.nozzle_diameter,
         "bed_type": job.bed_type,
         "filament_types": list(job.filament_types),
+        "nozzle_temperature": job.nozzle_temperature,
+        "bed_temperature": job.bed_temperature,
         "print_minutes": None if job.print_seconds is None else round(job.print_seconds / 60),
         "filament_grams": job.filament_grams,
     }
 
 
 def _job_lines(document: Mapping[str, object]) -> list[str]:
+    """
+    A line for each thing the sliced file states.
+    """
     return [
         f"{key.replace('_', ' ')}: {', '.join(value) if isinstance(value, list) else value}"
         for key, value in document.items()
+        if value not in (None, [])
     ]
 
 
@@ -164,47 +126,66 @@ def status(_args: argparse.Namespace, target: Target) -> Result:
     """
     Report the printer's firmware, state and whether it can take a job.
     """
-    with target.session() as session:
-        state = session.wait_for_state()
-        problems = printer_problems(state)
+    printer = target.printer
+    with printer.link() as link:
+        current, problems = link.status, link.problems()
+        filaments = link.filaments()
         document = {
-            **as_document(session.serial, state),
-            "summary": summary(state),
+            **link.report(),
+            "printer": printer.name,
+            "backend": printer.backend,
+            "summary": current.summary(),
+            "filaments": [filament.document() for filament in filaments],
             "problems": problems,
         }
-        readiness = [f"not ready: {p}" for p in problems] or ["ready for a job"]
-        lines = [*summarize(state), *readiness]
-    return Result(0, document, lines)
+    held = [filament.line() for filament in filaments]
+    readiness = [f"not ready: {p}" for p in problems] or ["ready for a job"]
+    return Result(0, document, [*current.lines(), *held, *readiness])
 
 
 def files(args: argparse.Namespace, target: Target) -> Result:
     """
     List the files in the printer's storage, or delete one.
     """
-    with target.storage() as storage:
-        if args.delete is not None:
-            storage.delete(args.delete)
-            return Result(0, {"deleted": args.delete}, [f"deleted {args.delete}"])
-        found = storage.files()
+    if args.delete is not None:
+        target.printer.delete(args.delete)
+        return Result(0, {"deleted": args.delete}, [f"deleted {args.delete}"])
+    found = target.printer.files()
     document: dict[str, object] = {"files": [{"name": f.name, "bytes": f.size} for f in found]}
     return Result(0, document, [f"{f.size:>10}  {f.name}" for f in found] or ["no files"])
 
 
-def _check(args: argparse.Namespace, session: PrinterSession, limits: Limits) -> Result:
-    job = read_job(args.file, args.plate)
-    state = session.wait_for_state()
-    problems = [*printer_problems(state), *job_problems(job, state, limits)]
+def _check(args: argparse.Namespace, job: Job, link: Link, target: Target) -> Result:
+    printer = target.printer
+    filament = printer.check_filament(job, link, args.loaded_filament)
+    problems = [
+        *link.problems(),
+        *printer.job_problems(job, link, target.limits),
+        *filament.problems,
+    ]
     job_document = _job_document(args.file, job)
-    lines = [*_job_lines(job_document), *(f"problem: {p}" for p in problems)]
-    return Result(1 if problems else 0, {"job": job_document, "problems": problems}, lines)
+    document: dict[str, object] = {
+        "job": job_document,
+        "filaments": [used.document() for used in filament.used],
+        "warnings": list(filament.warnings),
+        "problems": problems,
+    }
+    lines = [
+        *_job_lines(job_document),
+        *(f"prints with: {used.statement()}" for used in filament.used if used.material),
+        *(f"warning: {w}" for w in filament.warnings),
+        *(f"problem: {p}" for p in problems),
+    ]
+    return Result(1 if problems else 0, document, lines)
 
 
 def check(args: argparse.Namespace, target: Target) -> Result:
     """
     Say whether the printer could start a sliced file now, without touching it.
     """
-    with target.session() as session:
-        result = _check(args, session, target.limits)
+    job = target.printer.read_job(args.file, args.plate)
+    with target.printer.link() as link:
+        result = _check(args, job, link, target)
     if not result.code:
         result.lines.append("no problems found")
     return result
@@ -214,11 +195,11 @@ def start(args: argparse.Namespace, target: Target) -> Result:
     """
     Check a sliced file, upload it and start printing it.
     """
-    name = check_name(args.name or args.file.name)
-    if not name.endswith(SLICED_SUFFIX):
-        raise PrinterError(f"{name} is not a sliced file: its name must end in {SLICED_SUFFIX}")
-    with target.session() as session:
-        result = _check(args, session, target.limits)
+    printer = target.printer
+    name = printer.upload_name(args.name or args.file.name)
+    job = printer.read_job(args.file, args.plate)
+    with printer.link() as link:
+        result = _check(args, job, link, target)
         if result.code:
             result.document.update(started=False)
             result.lines.append("not started")
@@ -230,60 +211,48 @@ def start(args: argparse.Namespace, target: Target) -> Result:
                 "not started: pass --user-approved once the user has approved this print"
             )
             return result
-        with target.storage() as storage:
-            storage.upload(args.file, name)
-        request = project_file_request(name, args.plate)
-        reply = session.command("print", "project_file", **request)
-        accepted = _accepted(reply)
-        if accepted or reply is None:
-            # A job that begins leaves the idle states within seconds. For one whose reply
-            # was lost on the way, that is the only sign that it began.
-            session.wait(lambda: session.state.status.get("gcode_state") not in IDLE_STATES)
-        gcode_state = session.state.status.get("gcode_state")
-        running = session.state.status.get("subtask_name")
-        began = isinstance(gcode_state, str) and gcode_state not in IDLE_STATES
-        # Without a reply, a printer that left idle began this job only if the job it
-        # names is this one: another client may have started its own meanwhile.
-        ours = began and running == request["subtask_name"]
-        started = accepted or (reply is None and ours)
-        outcome = _describe(reply)
-        if reply is None and ours:
-            outcome += f", and its state is now {gcode_state}"
-        elif reply is None and began:
-            outcome += f", and it is working on another job, {running}"
-        elif accepted and not began:
-            outcome += f", and it has not left the state {gcode_state} yet"
+        printer.upload(args.file, name)
+        started = link.start(name, job)
+        current = link.status
         result.document.update(
-            started=started,
-            reply=dict(reply or {}),
+            started=started.accepted,
+            reply=dict(started.raw),
             uploaded_as=name,
-            job=request["subtask_name"],
-            gcode_state=gcode_state,
+            job=started.job,
+            state=current.state,
+            printer_state=current.printer_state,
         )
         result.lines.append(f"uploaded as {name}")
-        result.lines.append(f"{'started' if started else 'not started'}: {outcome}")
-        result.code = 0 if started else 1
+        result.lines.append(f"{'started' if started.accepted else 'not started'}: {started.detail}")
+        result.code = 0 if started.accepted else 1
     return result
 
 
-def _progress(fields: Mapping[str, object]) -> str:
+def _watched(status: Status) -> dict[str, object]:
+    """
+    The part of a status whose changes `watch` prints.
+    """
+    return {
+        "state": status.state,
+        "stage": status.stage,
+        "layer": status.layer,
+        "print_error": status.print_error or None,
+    }
+
+
+def _progress(status: Status) -> str:
     """
     Where the job is, as one line for a person.
     """
-    state = fields.get("gcode_state")
-    stage, error = fields.get("stg_cur"), fields.get("print_error")
-    details = []
-    if isinstance(stage, int) and 0 <= stage < _NO_STAGE:
-        details.append(f"stage {stage}")
-    if layer := layers(fields):
-        details.append(layer)
-    if fields.get("mc_percent") is not None:
-        details.append(f"{fields['mc_percent']}%")
-    if state not in IDLE_STATES and fields.get("mc_remaining_time") is not None:
-        details.append(f"{fields['mc_remaining_time']} min left")
-    if isinstance(error, int) and error:
-        details.append(f"print error {error:08X}")
-    return f"{time.strftime('%H:%M:%S')}  {state}  {', '.join(details)}".rstrip()
+    details = [status.stage, status.layer_text]
+    if status.percent is not None:
+        details.append(f"{status.percent:g}%")
+    if not status.idle and status.minutes_left is not None:
+        details.append(f"{status.minutes_left:g} min left")
+    if status.print_error:
+        details.append(f"print error {status.print_error}")
+    shown = ", ".join(detail for detail in details if detail)
+    return f"{time.strftime('%H:%M:%S')}  {status.printer_state}  {shown}".rstrip()
 
 
 def watch(args: argparse.Namespace, target: Target) -> Result:
@@ -296,59 +265,66 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
     """
     changes: list[dict[str, object]] = []
     deadline = time.monotonic() + args.minutes * 60
-    with target.session() as session:
-        fields = session.wait_for_state().status
-
-        def watched() -> tuple[object, ...]:
-            return tuple(fields.get(key) for key in _WATCHED)
+    with target.printer.link() as link:
 
         def done() -> bool:
-            named = args.job is None or fields.get("subtask_name") == args.job
-            return named and fields.get("gcode_state") in IDLE_STATES
+            current = link.status
+            named = args.job is None or current.job == args.job
+            return named and current.idle
 
         seen = None
         while True:
             # The wait below also ends when the time is up, with nothing changed.
-            if watched() != seen:
-                seen = watched()
+            if _watched(link.status) != seen:
+                seen = _watched(link.status)
                 now = datetime.now(UTC).isoformat(timespec="seconds")
-                changes.append({"time": now, **dict(zip(_WATCHED, seen, strict=True))})
+                changes.append({"time": now, **seen})
                 if not args.json:
-                    print(_progress(fields), flush=True)
+                    print(_progress(link.status), flush=True)
             remaining = deadline - time.monotonic()
             if done() or remaining <= 0:
                 break
-            session.wait(lambda seen=seen: watched() != seen, remaining)
-        final, name = fields.get("gcode_state"), fields.get("subtask_name")
-        finished = done()
-        followed = ("mc_percent", "mc_remaining_time", "layer_num", "total_layer_num")
-        document = {
-            "gcode_state": final,
-            "timed_out": not finished,
-            **{key: fields.get(key) for key in followed},
-            "print_error": fields.get("print_error"),
-            "subtask_name": name,
-            "changes": changes,
-        }
-    if final not in IDLE_STATES:
-        ending = f"still {final} after {args.minutes:g} minutes"
+            link.wait(lambda seen=seen: _watched(link.status) != seen, remaining)
+        final, finished = link.status, done()
+    document = {
+        "state": final.state,
+        "printer_state": final.printer_state,
+        "timed_out": not finished,
+        "percent": final.percent,
+        "minutes_left": final.minutes_left,
+        "layer": final.layer,
+        "layers": final.layers,
+        "print_error": final.print_error or None,
+        "job": final.job,
+        "changes": changes,
+    }
+    if not final.idle:
+        ending = f"still {final.printer_state} after {args.minutes:g} minutes"
     elif not finished:
-        ending = f"the printer has not begun {args.job}: its last job is {name}"
+        ending = f"the printer has not begun {args.job}: its last job is {final.job}"
     elif len(changes) == 1:
-        ending = f"the printer is idle: its last job ended in {final}"
+        ending = f"the printer is idle: its last job ended in {final.printer_state}"
     else:
-        ending = f"the job ended in {final}"
+        ending = f"the job ended in {final.printer_state}"
+    code = 0 if final.state is JobState.FINISHED else 1
     # The lines of the changes were printed as they came.
-    return Result(0 if finished and final == "FINISH" else 1, document, [ending])
+    return Result(code if finished else _TIMED_OUT, document, [ending])
+
+
+# The method of the printer's link that each job control command calls.
+_JOB_CONTROLS: dict[str, Callable[[Link], Reply]] = {
+    "pause": lambda link: link.pause(),
+    "resume": lambda link: link.resume(),
+    "stop": lambda link: link.stop(),
+}
 
 
 def _job_control(name: str) -> Callable[[argparse.Namespace, Target], Result]:
     def run(_args: argparse.Namespace, target: Target) -> Result:
-        with target.session() as session:
-            session.wait_for_state()
-            reply = session.command("print", name, param="")
-        code = 0 if _accepted(reply) else 1
-        return Result(code, {"command": name, "reply": dict(reply or {})}, [_describe(reply)])
+        with target.printer.link() as link:
+            reply = _JOB_CONTROLS[name](link)
+        document = {"command": name, "reply": dict(reply.raw)}
+        return Result(0 if reply.accepted else 1, document, [reply.detail])
 
     return run
 
@@ -357,10 +333,9 @@ def snapshot(args: argparse.Namespace, target: Target) -> Result:
     """
     Save one frame from the printer's camera as an image.
     """
-    with target.session() as session:
-        stream = stream_of(session.wait_for_state().status)
     output = args.output or Path(time.strftime("snapshot-%Y%m%d-%H%M%S.jpg"))
-    size = target.camera().snapshot(stream, output)
+    with target.printer.link() as link:
+        size = link.snapshot(output)
     document: dict[str, object] = {"image": str(output.absolute()), "bytes": size}
     return Result(0, document, [f"saved {output} ({size} bytes)"])
 
@@ -387,9 +362,10 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
             return Result(0, {"sent": True}, ["sent a test notification"])
     except NotifyError as e:
         raise PrinterError(str(e)) from e
-    # Loaded here so that an unusable certificate file ends the watcher at once. The loop
+    # Checked here so that a setting no retry gets past ends the watcher at once. The loop
     # would retry it forever as a printer that cannot be reached.
-    build_tls_context(target.ca_file)
+    printer = target.printer
+    printer.preflight()
     # INFO, so that a long run shows each event as it is logged.
     logging.getLogger("culm").setLevel(min(logging.INFO, logging.getLogger().level))
     if notifier is None:
@@ -398,8 +374,10 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
         )
     log = EventLog(settings.data_dir.expanduser())
     logging.getLogger(__name__).info(
-        "following the printer at %s; notifications are %s",
-        target.host,
+        "following the %s printer %s at %s; notifications are %s",
+        printer.backend,
+        printer.name,
+        printer.host,
         "off" if notifier is None else "on",
     )
     before = len(log.read())
@@ -411,7 +389,7 @@ def watcher_command(args: argparse.Namespace, target: Target) -> Result:
         signal.signal(signal.SIGTERM, lambda _signal, _frame: asked_to_stop.set())
     # Ctrl-C is how a run without --minutes ends at a terminal.
     with contextlib.suppress(KeyboardInterrupt):
-        Watcher(target, log, notifier, settings).run(
+        Watcher(printer, log, notifier, settings).run(
             lambda: (
                 asked_to_stop.is_set() or (deadline is not None and time.monotonic() >= deadline)
             )
@@ -430,34 +408,45 @@ def events_command(args: argparse.Namespace, config: Config) -> Result:
     return Result(0, {"events": events, "log": str(log.file)}, _event_lines(events, log))
 
 
+def _slicing_printer(args: argparse.Namespace, config: Config) -> Printer:
+    """
+    The printer to slice for. Slicing reaches no printer, so one without an address will do.
+    """
+    entry = _entry(args, config)
+    return open_printer(entry, entry.host or "", DEFAULT_TIMEOUT_S)
+
+
 def slice_command(args: argparse.Namespace, config: Config) -> Result:
     """
-    Slice a model with Bambu Studio and check the sliced file.
+    Slice a model with the slicer of the printer's backend and check the sliced file.
     """
-    if args.model.suffix.lower() in (".step", ".stp"):
-        raise PrinterError("Bambu Studio's command line reads no STEP files: export an STL")
+    printer = _slicing_printer(args, config)
     chosen = {
         key: value
         for key in ("machine", "process", "filament", "bed_type")
         if (value := getattr(args, key))
     }
-    settings = dataclasses.replace(config.slicer, **chosen)
-    output = args.output or args.model.with_name(f"{args.model.stem}{SLICED_SUFFIX}")
-    report = slice_model(args.model, output, settings, args.slice_timeout)
-    job = read_job(output)
-    problems = slice_problems(job)
+    slicer = printer.slicer(config.slicer, chosen)
+    output = args.output or args.model.with_name(f"{args.model.stem}{printer.sliced_suffix}")
+    printer.upload_name(output.name)
+    report = slicer.slice(args.model, output, args.slice_timeout)
+    job = printer.read_job(output)
+    problems = printer.slice_problems(job)
     presets = {kind: report.presets.name(kind) for kind in KINDS}
     job_document = _job_document(output, job)
     document: dict[str, object] = {
         "output": str(output),
+        "slicer": slicer.name,
         "job": job_document,
         "presets": presets,
+        "bed_type": report.presets.bed_type,
         "changes": {kind: dict(changed) for kind, changed in report.presets.changes.items()},
         "warnings": list(report.warnings),
         "problems": problems,
     }
     lines = [
         f"sliced file: {output}",
+        f"slicer: {slicer.name}",
         *(f"{kind} preset: {name}" for kind, name in presets.items()),
         *(
             f"{kind} preset changes: "
@@ -473,31 +462,100 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
 
 def presets_command(args: argparse.Namespace, config: Config) -> Result:
     """
-    List the presets Bambu Studio ships and the ones saved in it, optionally only those
-    for one printer preset.
+    List the presets the printer's slicer ships and the ones saved in it, optionally only
+    those for one printer preset.
     """
-    profiles, saved = config.slicer.profiles, config.slicer.saved_presets
-    names = preset_names(profiles, args.kind, saved)
-    shipped = set(preset_names(profiles, args.kind))
-    if args.machine and args.machine not in preset_names(profiles, "machine", saved):
+    slicer = _slicing_printer(args, config).slicer(config.slicer, {})
+    if args.machine and args.machine not in slicer.library().names("machine"):
         raise PrinterError(
-            f"Bambu Studio has no printer preset named {args.machine!r} "
+            f"{slicer.name} has no printer preset named {args.machine!r} "
             "(culm presets machine lists them)"
         )
+    library = slicer.library(args.machine)
+    names = library.names(args.kind)
+    shipped = set(library.names(args.kind, saved=False))
     if args.machine and args.kind != "machine":
-        names = [
-            name
-            for name in names
-            if args.machine
-            in _as_list(flatten(profiles, args.kind, name, saved).get("compatible_printers"))
-        ]
+        names = [name for name in names if _is_for(library, args.kind, name, args.machine)]
     own = [name for name in names if name not in shipped]
-    lines = [f"{name} (saved in Bambu Studio)" if name in own else name for name in names]
+    lines = [f"{name} (saved in {slicer.name})" if name in own else name for name in names]
     return Result(0, {"presets": names, "saved": own}, lines or ["no presets"])
 
 
-def _as_list(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
+def _is_for(library: Library, kind: str, name: str, machine: str) -> bool:
+    """
+    Whether a preset can be sliced with for the printer preset `machine`. One that lists
+    no printers is for all of them. A saved preset whose parent is another vendor's is
+    not for this library's printers.
+    """
+    try:
+        printers = library.flatten(kind, name).get("compatible_printers")
+    except PrinterError:
+        return False
+    return not printers or (isinstance(printers, list) and machine in printers)
+
+
+def printers_command(args: argparse.Namespace, config: Config) -> Result:
+    """
+    List the printers of the config and say which one a command acts on.
+    """
+    try:
+        default = config.entry(os.environ.get(PRINTER_VARIABLE) or None).name
+    except PrinterError:
+        default = None
+    rows: list[dict[str, object]] = [
+        {
+            "name": entry.name,
+            "backend": entry.backend,
+            "host": entry.host,
+            "default": entry.name == default,
+        }
+        for entry in config.printers.values()
+    ]
+    lines = [
+        f"{row['name']}  {row['backend']}  {row['host'] or 'no address'}"
+        f"{'  (default)' if row['default'] else ''}"
+        for row in rows
+    ]
+    return Result(0, {"printers": rows}, lines or [f"no printers in {args.config}"])
+
+
+def add_printer_command(args: argparse.Namespace, _config: Config) -> Result:
+    """
+    Add a printer and its backend to the config.
+    """
+    own = {option.name for option in BACKENDS[args.backend].options}
+    options = {}
+    for backend in BACKENDS.values():
+        for option in backend.options:
+            value = getattr(args, option.name)
+            if value is None or option.name in options:
+                continue
+            if option.name not in own:
+                flags = ", ".join(_flag(name) for name in sorted(own)) or "none"
+                raise PrinterError(
+                    f"{_flag(option.name)} is not an option of a {args.backend} printer: "
+                    f"its options are {flags}"
+                )
+            options[option.name] = value
+    entry = PrinterEntry(args.name, args.backend, args.address, options)
+    path = args.config.expanduser()
+    add_printer(path, entry, make_default=args.default)
+    document: dict[str, object] = {
+        "added": entry.name,
+        "backend": entry.backend,
+        "host": entry.host,
+        "default": args.default,
+        "config": str(path),
+    }
+    lines = [
+        f"added the {entry.backend} printer {entry.name} at {entry.host} to {path}",
+        f"culm status --printer {entry.name} asks it for its status",
+    ]
+    return Result(0, document, lines)
+
+
+def _flag(name: str) -> str:
+    return f"--{name.replace('_', '-')}"
 
 
 def serve_mcp(args: argparse.Namespace, _config: Config) -> Result:
@@ -510,6 +568,8 @@ def serve_mcp(args: argparse.Namespace, _config: Config) -> Result:
     except ImportError as e:
         raise PrinterError(f"culm mcp needs the mcp extra (pip install -e '.[mcp]'): {e}") from e
     common = [f"--config={args.config}", f"--timeout={args.timeout}"]
+    if args.printer:
+        common.append(f"--printer={args.printer}")
     if args.host:
         common.append(f"--host={args.host}")
     mcp_server.serve(common)
@@ -560,6 +620,15 @@ def _number[N: (int, float)](kind: type[N], minimum: float, unit: str = "") -> C
     return parse
 
 
+def _material(text: str) -> str:
+    """
+    An argparse type: the name of a filament material.
+    """
+    if base_material(text) is None:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a material, such as PETG")
+    return text.strip()
+
+
 def _common(*, printer: bool) -> argparse.ArgumentParser:
     """
     The options every command takes. Those for reaching the printer are left out of the
@@ -578,8 +647,17 @@ def _common(*, printer: bool) -> argparse.ArgumentParser:
         help="settings file (default: %(default)s)",
     )
     common.add_argument(
+        "--printer",
+        metavar="NAME",
+        help=hidden
+        or f"printer of the config to act on (default: ${PRINTER_VARIABLE}, then the "
+        "config's default_printer)",
+    )
+    common.add_argument(
         "--host",
-        help=hidden or f"printer address (default: ${HOST_VARIABLE}, then host in the config)",
+        help=hidden
+        or f"printer address, in place of the one in the config (the printer main: "
+        f"default ${HOST_VARIABLE})",
     )
     common.add_argument(
         "--timeout",
@@ -590,6 +668,45 @@ def _common(*, printer: bool) -> argparse.ArgumentParser:
     )
     common.add_argument("-v", "--verbose", action="store_true", help="log debug messages")
     return common
+
+
+def _add_printer_arguments(parser: argparse.ArgumentParser) -> None:
+    """
+    The arguments of `add-printer`: the printer, its backend and each backend's options.
+    """
+    parser.add_argument(
+        "name", metavar="NAME", help="what to call the printer: --printer takes this name"
+    )
+    parser.add_argument("address", metavar="HOST", help="IP address or hostname of the printer")
+    parser.add_argument(
+        "--backend",
+        required=True,
+        choices=sorted(BACKENDS),
+        help="what the printer runs: bambu for a Bambu Lab printer in LAN Only mode, "
+        "klipper for Klipper behind Moonraker",
+    )
+    parser.add_argument(
+        "--default", action="store_true", help="make this the printer a command acts on"
+    )
+    kinds: dict[type, Callable[[str], object]] = {int: _number(int, 1), str: str, Path: Path}
+    added: set[str] = set()
+    for backend in BACKENDS.values():
+        for option in backend.options:
+            if option.name in added:
+                continue
+            added.add(option.name)
+            described = f"{backend.backend}: {option.help}"
+            if option.kind is bool:
+                parser.add_argument(
+                    _flag(option.name), action="store_true", default=None, help=described
+                )
+            else:
+                parser.add_argument(
+                    _flag(option.name),
+                    type=kinds[option.kind],
+                    metavar=option.name.rsplit("_", 1)[-1].upper(),
+                    help=described,
+                )
 
 
 def _parser(
@@ -621,13 +738,22 @@ def _parser(
         sub.set_defaults(run=run, local=local)
         return sub
 
-    slice_parser = add("slice", slice_command, "Slice a model with Bambu Studio.", local=True)
+    slice_parser = add(
+        "slice",
+        slice_command,
+        "Slice a model for the printer that --printer names: with Bambu Studio, or with "
+        "OrcaSlicer for a Klipper printer.",
+        local=True,
+    )
     slice_parser.add_argument("model", type=Path, help="an STL or 3MF model")
     slice_parser.add_argument(
-        "--output", type=Path, metavar="FILE", help=f"default: MODEL{SLICED_SUFFIX} beside it"
+        "--output",
+        type=Path,
+        metavar="FILE",
+        help="default: beside the model, named MODEL.gcode.3mf or MODEL.gcode",
     )
     slice_parser.add_argument(
-        "--machine", metavar="PRESET", help="printer preset (default: slicer.machine in the config)"
+        "--machine", metavar="PRESET", help="printer preset (default: the config's)"
     )
     slice_parser.add_argument(
         "--process",
@@ -638,7 +764,8 @@ def _parser(
     slice_parser.add_argument(
         "--filament",
         metavar="PRESET",
-        help="filament preset, named like --process (default: the printer preset's)",
+        help="filament preset, named like --process, for the filament that is loaded "
+        "(default: the config's; without one nothing is sliced)",
     )
     slice_parser.add_argument(
         "--bed-type", metavar="PLATE", help="build plate (default: the printer model's)"
@@ -648,12 +775,13 @@ def _parser(
         type=_number(float, 1, "seconds"),
         default=SLICE_TIMEOUT_S,
         metavar="SECONDS",
-        help="how long Bambu Studio may take (default: %(default)g)",
+        help="how long the slicer may take (default: %(default)g)",
     )
     presets_parser = add(
         "presets",
         presets_command,
-        "List the presets Bambu Studio ships and the ones saved in it.",
+        "List the presets that the slicer of the printer --printer names ships, and the "
+        "ones saved in it.",
         local=True,
     )
     presets_parser.add_argument("kind", choices=KINDS, help="which presets to list")
@@ -661,11 +789,24 @@ def _parser(
         "--machine", metavar="PRESET", help="only presets for this printer preset"
     )
 
+    add("printers", printers_command, "List the printers of the config.", local=True)
+    add_parser = add(
+        "add-printer",
+        add_printer_command,
+        "Add a printer to the config and choose the backend that drives it.",
+        local=True,
+    )
+    _add_printer_arguments(add_parser)
+
     add("status", status, "Report the printer's state, job and readiness.")
     check_parser = add("check", check, "Say whether the printer could start a sliced file now.")
     print_parser = add("print", start, "Check a sliced file, upload it and start printing it.")
     for job_parser in (check_parser, print_parser):
-        job_parser.add_argument("file", type=Path, help=f"a sliced {SLICED_SUFFIX} file")
+        job_parser.add_argument(
+            "file",
+            type=Path,
+            help="a sliced file: .gcode.3mf for a Bambu printer, .gcode for Klipper",
+        )
         job_parser.add_argument(
             "--plate",
             type=_number(int, 1),
@@ -673,8 +814,15 @@ def _parser(
             metavar="N",
             help="plate of the file (default: %(default)s)",
         )
+        job_parser.add_argument(
+            "--loaded-filament",
+            type=_material,
+            metavar="TYPE",
+            help="material the user says is loaded, such as PETG; needed for a printer that "
+            "does not know it",
+        )
     print_parser.add_argument(
-        "--name", help=f"file name on the printer, ending in {SLICED_SUFFIX} (default: FILE's)"
+        "--name", help="file name on the printer, ending like FILE's (default: FILE's)"
     )
     print_parser.add_argument(
         "--user-approved",
@@ -704,7 +852,7 @@ def _parser(
         metavar="IMAGE",
         help="a .jpg or .png file, replaced if it exists (default: snapshot-DATE-TIME.jpg here)",
     )
-    files_parser = add("files", files, "List the files on the printer's USB drive.")
+    files_parser = add("files", files, "List the files in the printer's storage.")
     files_parser.add_argument("--delete", metavar="NAME", help="delete this file instead")
 
     watcher_parser = add(
@@ -732,26 +880,39 @@ def _parser(
     return parser
 
 
+def _entry(args: argparse.Namespace, config: Config) -> PrinterEntry:
+    """
+    The printer of the config that the command line, or else the environment, names.
+    """
+    return config.entry(args.printer or os.environ.get(PRINTER_VARIABLE) or None)
+
+
+def open_printer(entry: PrinterEntry, host: str, timeout_s: float) -> Printer:
+    """
+    The printer of `entry` at `host`.
+    """
+    return entry.open(host, timeout_s)
+
+
 def _target(args: argparse.Namespace, config: Config) -> Target:
-    host = args.host or os.environ.get(HOST_VARIABLE) or config.host
+    entry = _entry(args, config)
+    # The variable names the address of the printer that the top-level keys describe.
+    from_environment = os.environ.get(HOST_VARIABLE) if entry.name == MAIN else None
+    host = args.host or from_environment or entry.host
     if not host:
         raise PrinterError(
             f"no printer address: pass --host, set ${HOST_VARIABLE}, or set host in {args.config}"
         )
-    return Target(
-        host=host,
-        access_code=read_access_code(config.access_code_file.expanduser()),
-        ca_file=config.ca_file.expanduser(),
-        timeout_s=args.timeout,
-        limits=config.limits,
-        watcher=config.watcher,
-    )
+    return Target(open_printer(entry, host, args.timeout), config.limits, config.watcher)
 
 
 def _dispatch(args: argparse.Namespace) -> Result:
     config = load_config(args.config.expanduser())
-    # A local command needs no printer, so no address and no access code.
-    return args.run(args, config if args.local else _target(args, config))
+    try:
+        # A local command needs no printer, so no address and no access code.
+        return args.run(args, config if args.local else _target(args, config))
+    except NotImplementedError as e:
+        raise PrinterError(f"not implemented: {e}") from e
 
 
 def run(argv: Sequence[str]) -> Result:

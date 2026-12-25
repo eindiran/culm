@@ -15,9 +15,11 @@ from mcp import Client
 from mcp.types import ImageContent, TextContent
 
 from culm import cli
-from culm.connection import DEFAULT_TIMEOUT_S, PrinterError
+from culm.backends.bambu.session import PrinterState
+from culm.backends.bambu.slicer import StudioSlicer
+from culm.backends.base import DEFAULT_TIMEOUT_S
+from culm.errors import PrinterError
 from culm.mcp_server import build
-from culm.session import PrinterState
 from fakes import FakeSession, FakeTarget
 
 FRAME = b"\xff\xd8 a camera frame"
@@ -47,7 +49,7 @@ def target(idle_h2s: PrinterState, monkeypatch: pytest.MonkeyPatch) -> FakeTarge
     """
     idle_h2s.status["ipcam"] = {"rtsp_url": "rtsps://printer.test:322/streaming/live/1"}
     fake = FakeTarget(FakeSession(idle_h2s, {"result": "SUCCESS", "err_code": 0}))
-    monkeypatch.setattr(cli, "Target", lambda **_settings: fake)
+    monkeypatch.setattr(cli, "open_printer", lambda *_settings: fake.printer)
     return fake
 
 
@@ -123,6 +125,27 @@ def test_print_file_with_approval_uploads_and_starts(
     _run(common, body)
 
 
+def test_the_filament_a_bambu_printer_reports_goes_before_what_the_user_says(
+    common: list[str], target: FakeTarget, sliced_file: Callable[..., Path]
+) -> None:
+    file = str(sliced_file())
+
+    async def body(client: Client) -> None:
+        reported = await _ok(client, "check_file", {"file": file})
+        [spool] = reported["filaments"]
+        assert (reported["ok"], spool["source"], spool["material"]) == (True, "printer", "PLA")
+        assert (await _ok(client, "printer_status"))["filaments"] == [spool]
+        arguments = {"file": file, "user_approved": True, "loaded_filament": "PETG"}
+        contradicted = await _ok(client, "print_file", arguments)
+        assert (contradicted["started"], contradicted["problems"]) == (
+            False,
+            ["the user says PETG is loaded, the external spool is PLA"],
+        )
+        assert target.fake_storage.uploaded == []
+
+    _run(common, body)
+
+
 def test_printer_status_summarizes_and_leaves_the_serial_out(
     common: list[str], target: FakeTarget
 ) -> None:
@@ -131,6 +154,7 @@ def test_printer_status_summarizes_and_leaves_the_serial_out(
     async def body(client: Client) -> None:
         status = await _ok(client, "printer_status", {"report": True})
         assert status["idle"] is True
+        assert (status["backend"], status["state"]) == ("bambu", "finished")
         assert status["firmware"] == "01.02.00.00"
         assert status["external_spool"] == {"type": "PLA", "color": "161616FF"}
         assert status["report"]["upgrade_state"] == {"sn": "<serial>"}
@@ -164,10 +188,24 @@ def test_snapshot_returns_the_frame_as_an_image(
 def test_wait_job_and_delete_file_reach_the_printer(common: list[str], target: FakeTarget) -> None:
     async def body(client: Client) -> None:
         waited = await _ok(client, "wait_job", {"timeout_s": 5})
-        assert (waited["ok"], waited["gcode_state"], waited["timed_out"]) == (True, "FINISH", False)
+        assert (waited["ok"], waited["state"], waited["timed_out"]) == (True, "finished", False)
         # A name that looks like an option is still taken as the name.
         await _ok(client, "delete_file", {"name": "--json.gcode.3mf"})
         assert target.fake_storage.deleted == ["--json.gcode.3mf"]
+
+    _run(common, body)
+
+
+def test_the_job_controls_send_the_printers_commands(common: list[str], target: FakeTarget) -> None:
+    async def body(client: Client) -> None:
+        for tool in ("pause_job", "resume_job", "stop_job"):
+            result = await _ok(client, tool)
+            assert (result["ok"], result["reply"]) == (True, {"result": "SUCCESS", "err_code": 0})
+        assert target.fake_session.sent == [
+            ("print", "pause", {"param": ""}),
+            ("print", "resume", {"param": ""}),
+            ("print", "stop", {"param": ""}),
+        ]
 
     _run(common, body)
 
@@ -177,11 +215,11 @@ def test_slice_model_gives_bambu_studio_no_longer_than_one_call_waits(
 ) -> None:
     allowed: list[float] = []
 
-    def slice_model(_model: Path, _output: Path, _settings: object, timeout_s: float) -> None:
+    def slice_model(_slicer: object, _model: Path, _output: Path, timeout_s: float) -> None:
         allowed.append(timeout_s)
         raise PrinterError("Bambu Studio did not finish")
 
-    monkeypatch.setattr(cli, "slice_model", slice_model)
+    monkeypatch.setattr(StudioSlicer, "slice", slice_model)
 
     async def body(client: Client) -> None:
         result = await client.call_tool("slice_model", {"model": str(tmp_path / "cube.stl")})
@@ -202,7 +240,7 @@ def test_a_command_that_cannot_run_is_a_tool_error(common: list[str]) -> None:
     async def body(client: Client) -> None:
         result = await client.call_tool("list_presets", {"kind": "machine"})
         assert result.is_error
-        assert "cannot read Bambu Studio's preset index" in _text(result.content[0])
+        assert "cannot read the preset index" in _text(result.content[0])
         result = await client.call_tool("check_file", {"file": "cube.gcode.3mf"})
         assert result.is_error
         assert "not an absolute path" in _text(result.content[0])

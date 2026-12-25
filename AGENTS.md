@@ -8,8 +8,11 @@ correct the record, and say so in your final message.
 Records are in `epistem/`, one file per topic. Read a record before changing or relying
 on what it covers.
 
+- `epistem/ams-generations-report-alike.md`: How an AMS and an AMS 2 Pro differ in a Bambu printer's reports
+- `epistem/bambu-studio-gcode-header-lines.md`: Print time and filament weight in the header of a Bambu Studio G-code
 - `epistem/ffmpeg-rejects-printer-certificate.md`: ffmpeg rejects a Bambu printer's certificate, also with Bambu's CA file
 - `epistem/ffmpeg-tls-verify-option-differs.md`: ffmpeg's certificate option for an RTSP input differs between versions
+- `epistem/filament-never-assumed.md`: culm assumes no filament material for a slice or a print
 - `epistem/h2s-accepts-ledctrl.md`: An H2S in Developer Mode accepts ledctrl from an MQTT client
 - `epistem/h2s-answers-mqtt-status-requests.md`: An H2S answers the documented MQTT status requests
 - `epistem/h2s-camera-stream.md`: The H2S camera stream: RTSP over TLS on port 322, H.264 at 1680x1080
@@ -28,14 +31,22 @@ on what it covers.
 - `epistem/h2s-serves-several-mqtt-clients.md`: An H2S serves several MQTT clients at once
 - `epistem/h2s-signature-required-flag.md`: The status flag that says an H2S wants signed MQTT commands
 - `epistem/h2s-status-report-layout.md`: Where the H2S status report differs from the documented layout
+- `epistem/happy-hare-gate-for-a-tool.md`: Which gate Happy Hare prints a file's tool from
 - `epistem/job-limits-off-by-default.md`: Per-job limits in the printing tool are off until the user sets them
+- `epistem/klipper-backend-run-against-virtual-printer.md`: What the klipper backend did against a simulated Klipper printer
+- `epistem/klipper-faults-against-virtual-printer.md`: What Moonraker answers when Klipper is shut down, stopped or restarting
 - `epistem/linux-commands-run-against-h2s.md`: Which culm commands have run against the H2S from Linux
 - `epistem/mcp-sdk-runs-sync-tools-in-threads.md`: The MCP Python SDK runs a tool that is a plain function in a worker thread
 - `epistem/mcp-server-run-against-h2s.md`: Which tools of culm mcp have run against the H2S
 - `epistem/mcp-wait-cap-under-client-timeout.md`: MCP clients' tool timeouts against the 300 s wait cap of culm mcp
+- `epistem/moonraker-upload-answer-has-no-result.md`: Moonraker's answer to a file upload has no result key
+- `epistem/moonraker-upload-answer-may-lack-size.md`: Older Moonraker versions leave the file's size out of the upload answer
 - `epistem/ntfy-file-and-text-in-one-request.md`: ntfy.sh takes a file and its text in one request
+- `epistem/orcaslicer-app-packs-its-presets.md`: OrcaSlicer 2.5.4 ships its presets as packed .opc files
+- `epistem/orcaslicer-cli-slice-for-klipper.md`: What OrcaSlicer's command line does in a slice for a Klipper printer
 - `epistem/paho-name-match-uses-dialed-host.md`: paho-mqtt matches a certificate only against the host it dials
 - `epistem/print-approval-each-print.md`: An agent asks the user before every print it starts
+- `epistem/printer-backend-chosen-per-printer.md`: Each printer in the config names its backend
 - `epistem/printer-certificate-name-unmatched.md`: A Bambu printer's certificate name and Python's name check
 - `epistem/python-context-for-printer-certificate.md`: Python TLS context that verifies a Bambu printer's certificate
 - `epistem/snapshot-skips-ffmpeg-certificate-check.md`: culm snapshot runs ffmpeg without its certificate check

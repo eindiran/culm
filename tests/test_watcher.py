@@ -10,16 +10,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Self
 
 import pytest
 
 from culm import cli
-from culm.camera import Stream
-from culm.connection import PrinterError
+from culm.backends.bambu.camera import Stream
+from culm.backends.bambu.printer import BambuPrinter
+from culm.backends.bambu.session import PrinterState
+from culm.backends.bambu.status import status_of
+from culm.backends.base import JobState, Status
+from culm.errors import PrinterError
 from culm.notify import NotifyError
-from culm.session import PrinterState
 from culm.watcher import Event, EventLog, Kind, Settings, Tracker, Watcher
 from fakes import FakeCamera
 
@@ -44,8 +46,18 @@ def report(state: str, **changes: object) -> dict[str, object]:
     }
 
 
+def status(state: str, **changes: object) -> Status:
+    """
+    What `report` amounts to in the terms the tracker takes.
+    """
+    return status_of(PrinterState(status=report(state, **changes)))
+
+
 def kinds(tracker: Tracker, *reports: dict[str, object]) -> list[list[str]]:
-    return [[event.kind.value for event in tracker.observe(r, NOW)] for r in reports]
+    return [
+        [event.kind.value for event in tracker.observe(status_of(PrinterState(status=r)), NOW)]
+        for r in reports
+    ]
 
 
 def test_the_first_report_is_the_baseline() -> None:
@@ -70,13 +82,13 @@ def test_a_job_has_no_layer_until_it_prints() -> None:
     last_jobs = {"layer_num": 100, "mc_percent": 0}
     stopped_early, printed = Tracker(), Tracker()
     for tracker in (stopped_early, printed):
-        tracker.observe(report("FINISH", total_layer_num=100, **last_jobs), NOW)
-        [started] = tracker.observe(report("PREPARE", **last_jobs), NOW)
+        tracker.observe(status("FINISH", total_layer_num=100, **last_jobs), NOW)
+        [started] = tracker.observe(status("PREPARE", **last_jobs), NOW)
         assert started.layer is None
-    [stopped] = stopped_early.observe(report("FAILED", **last_jobs), NOW)
-    assert (stopped.layer, stopped.message) == (None, "State FAILED.")
-    printed.observe(report("RUNNING", layer_num=0, mc_percent=0), NOW)
-    [finished] = printed.observe(report("FINISH", layer_num=10, mc_percent=100), NOW)
+    [stopped] = stopped_early.observe(status("FAILED", **last_jobs), NOW)
+    assert (stopped.layer, stopped.message) == (None, "State failed.")
+    printed.observe(status("RUNNING", layer_num=0, mc_percent=0), NOW)
+    [finished] = printed.observe(status("FINISH", layer_num=10, mc_percent=100), NOW)
     assert finished.message == "Layer 10 of 10, 100%."
 
 
@@ -84,16 +96,16 @@ def test_a_job_that_starts_as_running_has_no_layer_until_the_printer_counts_its_
     # What an H2S sent when a 15-layer job followed another: no PREPARE, and the layer
     # of the job before in the first report as RUNNING.
     tracker = Tracker()
-    tracker.observe(report("FINISH", layer_num=15, total_layer_num=15, mc_percent=100), NOW)
+    tracker.observe(status("FINISH", layer_num=15, total_layer_num=15, mc_percent=100), NOW)
     [started] = tracker.observe(
-        report("RUNNING", layer_num=15, total_layer_num=15, mc_percent=0), NOW
+        status("RUNNING", layer_num=15, total_layer_num=15, mc_percent=0), NOW
     )
     assert (started.kind, started.layer, started.layers) == (Kind.JOB_STARTED, None, None)
-    tracker.observe(report("RUNNING", layer_num=0, total_layer_num=15, mc_percent=0), NOW)
-    [paused] = tracker.observe(report("PAUSE", layer_num=0, total_layer_num=15), NOW)
+    tracker.observe(status("RUNNING", layer_num=0, total_layer_num=15, mc_percent=0), NOW)
+    [paused] = tracker.observe(status("PAUSE", layer_num=0, total_layer_num=15), NOW)
     assert paused.layer == 0
     [finished] = tracker.observe(
-        report("FINISH", layer_num=15, total_layer_num=15, mc_percent=100), NOW
+        status("FINISH", layer_num=15, total_layer_num=15, mc_percent=100), NOW
     )
     assert finished.message == "Layer 15 of 15, 100%."
 
@@ -101,18 +113,18 @@ def test_a_job_that_starts_as_running_has_no_layer_until_the_printer_counts_its_
 def test_a_job_that_prepares_does_not_show_the_layers_of_the_job_before() -> None:
     # What an H2S sent when a 150-layer job followed one of 13 layers.
     tracker = Tracker()
-    tracker.observe(report("FINISH", layer_num=13, total_layer_num=13, mc_percent=100), NOW)
-    [started] = tracker.observe(report("PREPARE", layer_num=13, total_layer_num=13), NOW)
-    assert (started.layer, started.layers, started.message) == (None, None, "State PREPARE.")
-    tracker.observe(report("RUNNING", layer_num=0, total_layer_num=150, mc_percent=0), NOW)
-    [paused] = tracker.observe(report("PAUSE", layer_num=40, total_layer_num=150), NOW)
+    tracker.observe(status("FINISH", layer_num=13, total_layer_num=13, mc_percent=100), NOW)
+    [started] = tracker.observe(status("PREPARE", layer_num=13, total_layer_num=13), NOW)
+    assert (started.layer, started.layers, started.message) == (None, None, "State preparing.")
+    tracker.observe(status("RUNNING", layer_num=0, total_layer_num=150, mc_percent=0), NOW)
+    [paused] = tracker.observe(status("PAUSE", layer_num=40, total_layer_num=150), NOW)
     assert (paused.layer, paused.layers) == (40, 150)
 
 
 def test_a_stopped_job_is_one_event_that_carries_its_error() -> None:
     tracker = Tracker()
-    tracker.observe(report("RUNNING"), NOW)
-    [event] = tracker.observe(report("FAILED", print_error=STOP_ERROR), NOW)
+    tracker.observe(status("RUNNING"), NOW)
+    [event] = tracker.observe(status("FAILED", print_error=STOP_ERROR), NOW)
     assert event.kind is Kind.JOB_FAILED
     assert event.title == "Print stopped or failed: cube"
     assert event.message == "Layer 3 of 10, 30%. Print error 0300400C."
@@ -123,15 +135,15 @@ def test_a_stopped_job_is_one_event_that_carries_its_error() -> None:
 def test_trouble_soon_after_a_failed_or_paused_job_is_that_jobs_error(state: str) -> None:
     health = [{"attr": 0x03000100, "code": 0x00010001}]
     tracker = Tracker()
-    tracker.observe(report("RUNNING"), NOW)
-    assert [event.kind for event in tracker.observe(report(state), NOW)] == [
+    tracker.observe(status("RUNNING"), NOW)
+    assert [event.kind for event in tracker.observe(status(state), NOW)] == [
         Kind.JOB_FAILED if state == "FAILED" else Kind.JOB_PAUSED
     ]
     soon, later = NOW + timedelta(seconds=30), NOW + timedelta(minutes=10)
-    [reason] = tracker.observe(report(state, print_error=STOP_ERROR), soon)
+    [reason] = tracker.observe(status(state, print_error=STOP_ERROR), soon)
     assert (reason.kind, reason.title) == (Kind.JOB_ERROR, "Print error: cube")
     assert reason.message == "Layer 3 of 10, 30%. Print error 0300400C."
-    [event] = tracker.observe(report(state, print_error=STOP_ERROR, hms=health), later)
+    [event] = tracker.observe(status(state, print_error=STOP_ERROR, hms=health), later)
     assert event.kind is Kind.ATTENTION
 
 
@@ -153,21 +165,49 @@ def test_trouble_without_a_change_of_state_needs_attention_once() -> None:
 def test_a_report_that_leaves_out_error_and_health_changes_neither() -> None:
     trouble = {"print_error": STOP_ERROR, "hms": [{"attr": 0x03000100, "code": 0x00010001}]}
     tracker = Tracker()
-    tracker.observe(report("RUNNING", **trouble), NOW)
+    tracker.observe(status("RUNNING", **trouble), NOW)
     changed_only: dict[str, object] = {"gcode_state": "RUNNING", "layer_num": 4}
     assert kinds(tracker, changed_only, report("RUNNING", **trouble)) == [[], []]
     assert kinds(tracker, report("RUNNING"), report("RUNNING", **trouble)) == [[], ["attention"]]
 
 
+def test_a_cancelled_job_is_its_own_event() -> None:
+    def klipper(state: JobState) -> Status:
+        return Status(state, job="cube.gcode", print_error="", health=frozenset())
+
+    tracker = Tracker()
+    tracker.observe(klipper(JobState.PRINTING), NOW)
+    [event] = tracker.observe(klipper(JobState.CANCELLED), NOW)
+    assert (event.kind, event.title) == (Kind.JOB_CANCELLED, "Print cancelled: cube.gcode")
+    assert (event.state, event.message) == ("cancelled", "State cancelled.")
+    assert tracker.observe(klipper(JobState.IDLE), NOW) == []
+
+
+def test_trouble_in_a_status_without_a_job_state_needs_attention_and_changes_no_state() -> None:
+    shutdown = frozenset({"Klipper shutdown: MCU 'mcu' shutdown: Timer too close"})
+    tracker = Tracker()
+    tracker.observe(Status(JobState.PRINTING, job="cube.gcode", health=frozenset()), NOW)
+    [event] = tracker.observe(Status(None, health=shutdown), NOW)
+    assert (event.kind, event.job, event.state) == (Kind.ATTENTION, "cube.gcode", "printing")
+    assert (
+        event.message == "Health messages: Klipper shutdown: MCU 'mcu' shutdown: Timer too close."
+    )
+    assert tracker.observe(Status(None, health=shutdown), NOW) == []
+    # The job is gone once Klipper is back.
+    [failed] = tracker.observe(Status(JobState.IDLE, health=frozenset()), NOW)
+    assert failed.kind is Kind.JOB_FAILED
+    assert Tracker().observe(Status(None, health=shutdown), NOW) == []
+
+
 def test_silence_is_reported_once_and_only_during_a_job() -> None:
     tracker = Tracker()
-    tracker.observe(report("RUNNING"), NOW)
+    tracker.observe(status("RUNNING"), NOW)
     assert [event.kind for event in tracker.silent(NOW)] == [Kind.PRINTER_LOST]
     assert tracker.silent(NOW) == []
     assert kinds(tracker, report("RUNNING")) == [["printer_back"]]
 
     idle = Tracker()
-    idle.observe(report("FINISH"), NOW)
+    idle.observe(status("FINISH"), NOW)
     assert idle.silent(NOW) == []
     assert Tracker().silent(NOW) == []
 
@@ -232,27 +272,34 @@ class ScriptedSession:
         return True
 
 
-@dataclass
-class ScriptedTarget:
+@dataclass(frozen=True)
+class ScriptedPrinter(BambuPrinter):
     """
     A printer whose sessions play `reports` and `answers`. With `reports` None, or once
     `unreachable` holds a reason, no session can be opened.
     """
 
-    reports: list[dict[str, object]] | None
+    reports: list[dict[str, object]] | None = None
     answers: list[dict[str, object]] = field(default_factory=list)
     unreachable: list[str] = field(default_factory=list)
     fake_camera: FakeCamera = field(default_factory=lambda: FakeCamera(frame=b"frame"))
 
-    def session(self) -> ScriptedSession:
+    def session(self) -> ScriptedSession:  # ty: ignore[incompatible-method-override]
         if self.unreachable:
             raise PrinterError(self.unreachable.pop(0))
         if self.reports is None:
             raise PrinterError("cannot connect to printer.test:8883")
         return ScriptedSession(self.reports, self.answers)
 
-    def camera(self) -> FakeCamera:
+    def camera(self) -> FakeCamera:  # ty: ignore[incompatible-method-override]
         return self.fake_camera
+
+    def preflight(self) -> None:
+        return None
+
+
+def scripted(reports: list[dict[str, object]] | None, **settings: object) -> ScriptedPrinter:
+    return ScriptedPrinter("scripted", "printer.test", reports=reports, **settings)  # ty: ignore[invalid-argument-type]
 
 
 @dataclass
@@ -284,10 +331,10 @@ class Clock:
 
 
 def watcher_for(
-    target: ScriptedTarget, notifier: FakeNotifier, tmp_path: Path, **settings: object
+    target: ScriptedPrinter, notifier: FakeNotifier, tmp_path: Path, **settings: object
 ) -> Watcher:
     return Watcher(
-        target,  # ty: ignore[invalid-argument-type]
+        target,
         EventLog(tmp_path),
         notifier,
         Settings(**settings),  # ty: ignore[invalid-argument-type]
@@ -298,7 +345,7 @@ def watcher_for(
 
 @pytest.mark.parametrize("photo", [True, False])
 def test_a_finished_job_is_logged_with_a_frame_and_notified(tmp_path: Path, photo: bool) -> None:
-    target = ScriptedTarget([report("RUNNING"), report("FINISH", layer_num=10, mc_percent=100)])
+    target = scripted([report("RUNNING"), report("FINISH", layer_num=10, mc_percent=100)])
     notifier = FakeNotifier()
     watcher = watcher_for(target, notifier, tmp_path, photo=photo)
     watcher.run(lambda: bool(watcher.log.read()))
@@ -316,7 +363,7 @@ def test_a_finished_job_is_logged_with_a_frame_and_notified(tmp_path: Path, phot
 def test_a_notification_that_fails_is_tried_again_and_last_without_its_image(
     tmp_path: Path, failures: int, images: list[bool]
 ) -> None:
-    target = ScriptedTarget([report("RUNNING"), report("PAUSE")])
+    target = scripted([report("RUNNING"), report("PAUSE")])
     notifier = FakeNotifier(failures=failures)
     pauses: list[float] = []
     watcher = watcher_for(target, notifier, tmp_path)
@@ -332,10 +379,10 @@ def test_the_error_that_follows_a_stopped_job_is_logged_and_sent_without_urgency
 ) -> None:
     reports = [report("RUNNING"), report("FAILED"), report("FAILED", print_error=STOP_ERROR)]
     notifier = FakeNotifier()
-    watcher = watcher_for(ScriptedTarget(reports), notifier, tmp_path)
+    watcher = watcher_for(scripted(reports), notifier, tmp_path)
     watcher.run(lambda: len(watcher.log.read()) == 2)
     logged = [(event["kind"], event["print_error"]) for event in watcher.log.read()]
-    assert logged == [("job_failed", 0), ("job_error", STOP_ERROR)]
+    assert logged == [("job_failed", ""), ("job_error", "0300400C")]
     assert [(title, priority) for title, _, priority, _ in notifier.sent] == [
         ("Print stopped or failed: cube", 4),
         ("Print error: cube", 3),
@@ -345,10 +392,10 @@ def test_the_error_that_follows_a_stopped_job_is_logged_and_sent_without_urgency
 def test_an_event_that_cannot_be_logged_is_still_notified(tmp_path: Path) -> None:
     # Nothing can be written under a path that is a file, as on a disk that is full.
     (tmp_path / "data").write_text("in the way", encoding="utf-8")
-    target = ScriptedTarget([report("RUNNING"), report("PAUSE")])
+    target = scripted([report("RUNNING"), report("PAUSE")])
     notifier = FakeNotifier()
     watcher = Watcher(
-        target,  # ty: ignore[invalid-argument-type]
+        target,
         EventLog(tmp_path / "data"),
         notifier,
         clock=Clock(1.0),
@@ -361,7 +408,7 @@ def test_an_event_that_cannot_be_logged_is_still_notified(tmp_path: Path) -> Non
 def test_a_quiet_printer_is_asked_for_its_status_and_the_answer_is_followed(
     tmp_path: Path,
 ) -> None:
-    target = ScriptedTarget([report("FINISH")], answers=[report("FINISH"), report("PREPARE")])
+    target = scripted([report("FINISH")], answers=[report("FINISH"), report("PREPARE")])
     watcher = watcher_for(target, FakeNotifier(), tmp_path, idle_poll_s=5.0)
     watcher.run(lambda: bool(watcher.log.read()))
     assert [event["kind"] for event in watcher.log.read()] == ["job_started"]
@@ -372,7 +419,7 @@ def test_a_printer_that_stays_away_is_logged_once_and_again_when_the_reason_chan
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     off, gone = "cannot reach printer.test:8883: timed out", "no route to printer.test"
-    target = ScriptedTarget([report("FINISH")], unreachable=[off, off, off, gone, gone])
+    target = scripted([report("FINISH")], unreachable=[off, off, off, gone, gone])
     watcher = watcher_for(target, FakeNotifier(), tmp_path)
     with caplog.at_level("INFO", logger="culm.watcher"):
         watcher.run(lambda: target.reports == [])
@@ -385,8 +432,8 @@ def test_a_printer_that_stays_away_is_logged_once_and_again_when_the_reason_chan
 
 def test_a_printer_that_stays_away_during_a_job_is_reported(tmp_path: Path) -> None:
     notifier = FakeNotifier()
-    watcher = watcher_for(ScriptedTarget(None), notifier, tmp_path, lost_after_s=5.0)
-    watcher.tracker.observe(report("RUNNING"), NOW)
+    watcher = watcher_for(scripted(None), notifier, tmp_path, lost_after_s=5.0)
+    watcher.tracker.observe(status("RUNNING"), NOW)
     watcher.run(lambda: bool(watcher.log.read()))
     [event] = watcher.log.read()
     assert (event["kind"], event["snapshot"]) == ("printer_lost", None)
@@ -404,25 +451,17 @@ class SignalingCamera(FakeCamera):
         return super().snapshot(stream, output)
 
 
-def test_a_watcher_asked_to_stop_finishes_the_event_it_is_handling(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = ScriptedTarget(
+def test_a_watcher_asked_to_stop_finishes_the_event_it_is_handling(tmp_path: Path) -> None:
+    target = scripted(
         [report("RUNNING"), report("FAILED")], fake_camera=SignalingCamera(frame=b"frame")
     )
-    command_target = SimpleNamespace(
-        host="printer.test",
-        ca_file=tmp_path / "ca.cer",
-        watcher=Settings(data_dir=tmp_path, ntfy_topic_file=tmp_path / "no-topic"),
-        session=target.session,
-        camera=target.camera,
+    command_target = cli.Target(
+        target, watcher=Settings(data_dir=tmp_path, ntfy_topic_file=tmp_path / "no-topic")
     )
-    monkeypatch.setattr(cli, "build_tls_context", lambda _ca_file: None)
     before = signal.getsignal(signal.SIGTERM)
     try:
         result = cli.watcher_command(
-            argparse.Namespace(test_notification=False, minutes=None),
-            command_target,  # ty: ignore[invalid-argument-type]
+            argparse.Namespace(test_notification=False, minutes=None), command_target
         )
     finally:
         signal.signal(signal.SIGTERM, before)
@@ -446,7 +485,7 @@ def test_a_watcher_that_saw_nothing_says_so_and_not_that_its_log_is_empty(tmp_pa
         Event(Kind.JOB_FINISHED, "2026-01-02T04:00:00+00:00", "FINISH", "cube")
     )
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(cli, "build_tls_context", lambda _ca_file: None)
+        patch.setattr("culm.backends.bambu.printer.build_tls_context", lambda _ca_file: None)
         result = cli.run(["watcher", "--minutes=0", f"--config={config}"])
     assert (result.document["events"], result.lines) == ([], ["no events while the watcher ran"])
 

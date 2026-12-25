@@ -2,7 +2,7 @@
 MCP server for AI agents (`culm mcp`): the commands of the `culm` CLI as tools over stdio.
 
 Each tool runs one CLI command in this process and returns its JSON document with `ok`,
-which is false where the command would exit 1. A command that cannot run becomes a tool
+which is true where the command would exit 0. A command that cannot run becomes a tool
 error. `print_file` starts a print only when `user_approved` is true:
 epistem/print-approval-each-print.md. One call waits at most `_WAIT_MAX_S`.
 """
@@ -20,40 +20,61 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from culm import cli
-from culm.connection import PrinterError
+from culm.errors import PrinterError
 
 # Longest one tool call waits for a job (seconds). Clients must allow more per call, which
 # mcp_config.json sets for Antigravity: epistem/mcp-wait-cap-under-client-timeout.md
 _WAIT_MAX_S = 300.0
 _INSTRUCTIONS = """\
-Drives a Bambu Lab printer on the LAN with the commands of the culm CLI. File arguments
+Drives one 3D printer on the LAN with the commands of the culm CLI: a Bambu Lab printer,
+or a Klipper printer behind Moonraker. printer_status names the backend. File arguments
 are absolute paths on the machine this server runs on.
 
-To print a model: slice_model, check_file, snapshot to see the bed, then ask the user.
-print_file starts nothing unless user_approved is true. Set it only after the user said
-yes to this print in this session, having been told the print time, the filament and the
-build plate and asked whether the bed is clear. Then call wait_job with the job that
-print_file returned, again while its timed_out is true. wait_job goes by the job's name
-alone: if print_file's gcode_state is still IDLE, FINISH or FAILED and the job before
-had the same name, call printer_status until idle is false first.
+Before slicing, find out which filament is loaded. filaments of printer_status lists what
+the printer, Happy Hare or Spoolman has on record. When it is empty or the material is null,
+ask the user. Never assume PLA or any other material.
 
-Every result has ok. It is false when a check found a problem, the printer refused, or a
-job did not end in FINISH; problems, reply or gcode_state say why. printer_status is ok
-whenever the printer answered: its problems say whether it can take a job. pause_job,
-resume_job and stop_job act on the printer's current job, whoever started it.
+To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
+user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
+printer, a .gcode with OrcaSlicer for a Klipper printer.
+print_file starts nothing unless user_approved is true. Set it only after the user said
+yes to this print in this session, having been told the print time, the filament, its
+nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
+clear. Then call wait_job with the job that
+print_file returned, again while its timed_out is true. wait_job goes by the job's name
+alone: if print_file's state is still idle, finished, failed or cancelled and the job
+before had the same name, call printer_status until idle is false first.
+
+state is one of idle, preparing, printing, paused, finished, failed, cancelled and busy;
+printer_state is the printer's own word for it. Every result has ok. It is false when a
+check found a problem, the printer refused, or a job did not end as finished; problems,
+reply or state say why. printer_status is ok whenever the printer answered: its problems
+say whether it can take a job. pause_job, resume_job and stop_job act on the printer's
+current job, whoever started it.
 """
 
 _READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 _WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 _DESTRUCTIVE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 
-SlicedFile = Annotated[str, Field(description="Absolute path of a sliced .gcode.3mf file.")]
+SlicedFile = Annotated[
+    str,
+    Field(description="Absolute path of a sliced file: .gcode.3mf for Bambu, .gcode for Klipper."),
+]
 Plate = Annotated[int, Field(description="Plate of the sliced file to use.", ge=1)]
 Preset = Annotated[
     str | None,
     Field(
         description="Preset name, as list_presets gives it, or the absolute path of a preset "
         ".json file that holds what differs from the preset it inherits."
+    ),
+]
+LoadedFilament = Annotated[
+    str | None,
+    Field(
+        description="Material the user said is loaded, such as PETG. Needed where "
+        "printer_status lists no material. Leave it out until the user has said it: do not "
+        "guess it or take it from the sliced file."
     ),
 ]
 WaitS = Annotated[
@@ -77,6 +98,10 @@ def _absolute(path: str) -> str:
     if not Path(path).is_absolute():
         raise ToolError(f"{path!r} is not an absolute path")
     return path
+
+
+def _loaded(filament: str | None) -> list[str]:
+    return [] if filament is None else [f"--loaded-filament={filament}"]
 
 
 class _Tools:
@@ -108,15 +133,27 @@ class _Tools:
         ] = False,
     ) -> dict[str, Any]:
         """
-        The printer's state, current job, temperatures and external spool, and in `problems`
-        the reasons it cannot take a job now. Field names are the printer's own:
-        mc_remaining_time is in minutes, hms lists its health messages.
+        The printer's backend, state, current job and temperatures, and in `problems` the
+        reasons it cannot take a job now. `health` lists the printer's standing complaints.
+        `filaments` lists each place that holds filament: its `slot`, the `source` that names
+        the material, and whether filament is `present` and `loaded` to the nozzle. A null
+        means that the source does not know. A person entered most of it, so confirm it.
         """
         document = self.run("status")
-        out = {"ok": document["ok"], **document["summary"], "problems": document["problems"]}
+        out = {
+            "ok": document["ok"],
+            "printer": document["printer"],
+            "backend": document["backend"],
+            **document["summary"],
+            "filaments": document["filaments"],
+            "problems": document["problems"],
+        }
         if report:
-            # The report names the printer's serial number, which agents have no use for.
-            whole = json.dumps(document["status"]).replace(document["serial"], "<serial>")
+            whole = json.dumps(document["status"])
+            if serial := document.get("serial"):
+                # A Bambu report names the printer's serial number, which agents have no
+                # use for.
+                whole = whole.replace(serial, "<serial>")
             out["report"] = json.loads(whole)
         return out
 
@@ -129,8 +166,9 @@ class _Tools:
         ] = None,
     ) -> dict[str, Any]:
         """
-        The presets Bambu Studio ships and, in `saved`, the ones the user saved in it:
-        printer presets, or process or filament presets.
+        The presets the printer's slicer ships (Bambu Studio, or OrcaSlicer for a Klipper
+        printer) and, in `saved`, the ones the user saved in it: printer presets, or process
+        or filament presets.
         """
         return self.run("presets", *([f"--machine={machine}"] if machine else []), "--", kind)
 
@@ -147,16 +185,25 @@ class _Tools:
             str | None, Field(description="Printer preset (default: the config's).")
         ] = None,
         process: Preset = None,
-        filament: Preset = None,
+        filament: Annotated[
+            str | None,
+            Field(
+                description="Filament preset for the filament that is loaded, by name or file "
+                "like `process` (default: the config's). Without one nothing is sliced. Do not "
+                "pick a material yourself."
+            ),
+        ] = None,
         bed_type: Annotated[
             str | None, Field(description="Build plate (default: the printer model's).")
         ] = None,
     ) -> dict[str, Any]:
         """
-        Slice a model into a .gcode.3mf with Bambu Studio and check the result. `job` has the
-        print time, filament weight and type; `problems` and `warnings` say what is wrong.
-        The process and filament presets default to the printer preset's. For a custom
-        preset, `changes` lists the settings it changes in its parent.
+        Slice a model for the printer and check the result: into a .gcode.3mf with Bambu
+        Studio for a Bambu printer, into a .gcode with OrcaSlicer for a Klipper printer.
+        `job` has the print time, filament weight and type, and the first layer's nozzle and
+        bed temperatures in degrees Celsius; `problems` and `warnings` say what is wrong.
+        The process preset defaults to the printer preset's. For a custom preset, `changes`
+        lists the settings it changes in its parent.
         """
         options = {
             "--output": output and _absolute(output),
@@ -166,17 +213,22 @@ class _Tools:
             "--bed-type": bed_type,
         }
         chosen = [f"{name}={value}" for name, value in options.items() if value]
-        # Bambu Studio gets no longer than any other call waits.
+        # The slicer gets no longer than any other call waits.
         chosen.append(f"--slice-timeout={_WAIT_MAX_S:g}")
         return self.run("slice", *chosen, "--", _absolute(model))
 
     @_tool(_READ)
-    def check_file(self, file: SlicedFile, plate: Plate = 1) -> dict[str, Any]:
+    def check_file(
+        self, file: SlicedFile, plate: Plate = 1, loaded_filament: LoadedFilament = None
+    ) -> dict[str, Any]:
         """
         Say whether the printer could start a sliced file now, without touching the printer.
-        The checks cannot tell whether the bed is clear.
+        `filaments` lists the ones the job would print with and the `source` that named each.
+        Tell the user the `warnings` before they approve the print. The checks cannot tell
+        whether the bed is clear.
         """
-        return self.run("check", f"--plate={plate}", "--", _absolute(file))
+        options = [f"--plate={plate}", *_loaded(loaded_filament)]
+        return self.run("check", *options, "--", _absolute(file))
 
     @_tool(_DESTRUCTIVE)
     def print_file(
@@ -194,14 +246,19 @@ class _Tools:
             str | None,
             Field(description="File name on the printer (default: the file's own name)."),
         ] = None,
+        loaded_filament: LoadedFilament = None,
     ) -> dict[str, Any]:
         """
-        Run check_file's checks, upload the file to the printer's USB drive and start the
+        Run check_file's checks, upload the file to the printer's storage and start the
         print. With `user_approved` false or a problem found it uploads and starts nothing.
         `started` says whether the printer took the job, `reply` its answer, and `job` the
         name to give wait_job.
         """
-        options = [f"--plate={plate}", *([f"--name={name}"] if name else [])]
+        options = [
+            f"--plate={plate}",
+            *([f"--name={name}"] if name else []),
+            *_loaded(loaded_filament),
+        ]
         approval = ["--user-approved"] if user_approved else []
         return self.run("print", *options, *approval, "--", _absolute(file))
 
@@ -217,7 +274,7 @@ class _Tools:
         """
         Wait until the printer is idle or `timeout_s` has passed. Returns its state and, in
         `changes`, each change of state, stage, layer and error seen meanwhile with its time.
-        `ok` is true only when the job ended in FINISH. While `timed_out` is true the job is
+        `ok` is true only when the job ended as finished. While `timed_out` is true the job is
         not over: call again. With `job`, an idle printer whose job has another name has not
         begun yet and counts as not over.
         """
@@ -241,7 +298,8 @@ class _Tools:
     @_tool(_DESTRUCTIVE)
     def stop_job(self) -> dict[str, Any]:
         """
-        Stop the printer's current job for good. The printer then reports FAILED.
+        Stop the printer's current job for good. A Bambu printer then reports it as failed,
+        a Klipper printer as cancelled.
         """
         return self.run("stop")
 
@@ -251,13 +309,13 @@ class _Tools:
         output: Annotated[
             str | None,
             Field(
-                description="Absolute path of a .jpg or .png file to also save the frame to. "
-                "An existing file is replaced."
+                description="Absolute path of a .jpg file to also save the frame to; a Bambu "
+                "printer also takes .png. An existing file is replaced."
             ),
         ] = None,
     ) -> list[Any]:
         """
-        One frame from the printer's camera, which looks down on the build plate.
+        One frame from the printer's camera.
         """
         if output is not None:
             saved = self.run("snapshot", "--", _absolute(output))
@@ -270,7 +328,7 @@ class _Tools:
     @_tool(_READ)
     def list_files(self) -> dict[str, Any]:
         """
-        The files on the printer's USB drive, with their sizes in bytes.
+        The files in the printer's storage, with their sizes in bytes.
         """
         return self.run("files")
 
@@ -279,7 +337,7 @@ class _Tools:
         self, name: Annotated[str, Field(description="A file name from list_files.")]
     ) -> dict[str, Any]:
         """
-        Delete one file from the printer's USB drive.
+        Delete one file from the printer's storage.
         """
         return self.run("files", f"--delete={name}")
 

@@ -10,9 +10,10 @@ from typing import IO
 
 import pytest
 
-from culm import storage
-from culm.connection import PrinterError
-from culm.storage import Storage, StoredFile, check_name
+from culm.backends.bambu import storage
+from culm.backends.bambu.storage import Storage
+from culm.backends.base import StoredFile, check_name
+from culm.errors import PrinterError
 
 
 @dataclass

@@ -9,6 +9,8 @@ import ssl
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from culm.errors import PrinterError
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -19,13 +21,6 @@ DEFAULT_ACCESS_CODE_FILE = Path("~/.config/culm/access_code")
 # Bambu Studio's copy of the CA certificates that sign printer certificates:
 # epistem/python-context-for-printer-certificate.md
 DEFAULT_CA_FILE = Path("/Applications/BambuStudio.app/Contents/Resources/cert/printer.cer")
-DEFAULT_TIMEOUT_S = 15.0
-
-
-class PrinterError(Exception):
-    """
-    A failure to report to the user as one line, without a traceback.
-    """
 
 
 def build_tls_context(ca_file: Path) -> ssl.SSLContext:

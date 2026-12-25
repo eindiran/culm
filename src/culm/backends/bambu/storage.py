@@ -10,10 +10,11 @@ from __future__ import annotations
 import ftplib
 import socket
 import ssl
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
-from culm.connection import DEFAULT_TIMEOUT_S, USERNAME, PrinterError, build_tls_context
+from culm.backends.bambu.connection import USERNAME, build_tls_context
+from culm.backends.base import DEFAULT_TIMEOUT_S, StoredFile, check_name
+from culm.errors import PrinterError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,28 +63,6 @@ class ImplicitFTPS(ftplib.FTP_TLS):
         if isinstance(self.sock, ssl.SSLSocket):
             conn = self.context.wrap_socket(conn, session=self.sock.session)
         return conn, size
-
-
-@dataclass(frozen=True)
-class StoredFile:
-    """
-    A file in the root of the printer's storage.
-    """
-
-    name: str
-    size: int
-    """
-    Size in bytes.
-    """
-
-
-def check_name(name: str) -> str:
-    """
-    `name` when it can name a file in the storage root. Raises `PrinterError` otherwise.
-    """
-    if not name or "/" in name or "\\" in name or name.startswith(".") or not name.isprintable():
-        raise PrinterError(f"{name!r} is not a plain file name")
-    return name
 
 
 class Storage:

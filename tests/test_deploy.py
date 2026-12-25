@@ -100,7 +100,7 @@ def test_a_deploy_puts_source_and_settings_in_place_and_starts_the_container(hos
     ]
     assert (watcher / "config").stat().st_mode & 0o777 == 0o700
     deployed = load_config(watcher / "config" / "config.toml")
-    assert (deployed.host, deployed.watcher.photo) == ("printer.test", False)
+    assert (deployed.entry().host, deployed.watcher.photo) == ("printer.test", False)
     assert deployed.watcher.ntfy_server == "https://ntfy.home.test"
     assert (watcher / "src" / "src" / "culm" / "watcher.py").is_file()
     assert not (watcher / "src" / "earlier").exists()
