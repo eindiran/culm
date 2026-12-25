@@ -106,11 +106,14 @@ def studio_app(tmp_path: Path) -> Path:
     return app
 
 
-def settings_for(studio_app: Path, **chosen: str) -> StudioSlicer:
+def settings_for(
+    studio_app: Path, *, filament: str | None = "PLA Basic", **chosen: str
+) -> StudioSlicer:
     """
     The fake Bambu Studio with the user's saved presets beside it.
     """
-    return StudioSlicer(studio_app, studio_app.parent.parent / "saved", PresetChoice(**chosen))
+    choice = PresetChoice(filament=filament, **chosen)
+    return StudioSlicer(studio_app, studio_app.parent.parent / "saved", choice)
 
 
 def resolve(slicer: StudioSlicer) -> Presets:
@@ -158,8 +161,14 @@ def test_a_preset_is_found_by_its_name_when_its_file_is_named_otherwise(studio_a
 def test_resolve_takes_defaults_from_the_printer_preset(studio_app: Path) -> None:
     presets = resolve(settings_for(studio_app, machine="Printer 0.4"))
     assert presets.name("process") == "Standard"
-    assert presets.name("filament") == "PLA Basic"
     assert presets.bed_type == "Textured PEI Plate"
+
+
+def test_the_printer_presets_filament_is_not_taken_for_the_loaded_one(studio_app: Path) -> None:
+    with pytest.raises(PrinterError, match="no filament preset: find out") as e:
+        resolve(settings_for(studio_app, filament=None, machine="Printer 0.4"))
+    # An agent would take a preset the message names for the one to use.
+    assert "PLA" not in str(e.value)
 
 
 def test_resolve_refuses_what_does_not_fit(studio_app: Path) -> None:

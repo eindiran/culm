@@ -30,12 +30,17 @@ Drives one 3D printer on the LAN with the commands of the culm CLI: a Bambu Lab 
 or a Klipper printer behind Moonraker. printer_status names the backend. File arguments
 are absolute paths on the machine this server runs on.
 
+Before slicing, find out which filament is loaded. printer_status gives a Bambu printer's
+external_spool. A Klipper printer does not report it: ask the user. Never assume PLA or any
+other material.
+
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
 user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
 printer, a .gcode with OrcaSlicer for a Klipper printer.
 print_file starts nothing unless user_approved is true. Set it only after the user said
-yes to this print in this session, having been told the print time, the filament and the
-build plate and asked whether the bed is clear. Then call wait_job with the job that
+yes to this print in this session, having been told the print time, the filament, its
+nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
+clear. Then call wait_job with the job that
 print_file returned, again while its timed_out is true. wait_job goes by the job's name
 alone: if print_file's state is still idle, finished, failed or cancelled and the job
 before had the same name, call printer_status until idle is false first.
@@ -64,6 +69,14 @@ Preset = Annotated[
         ".json file that holds what differs from the preset it inherits."
     ),
 ]
+LoadedFilament = Annotated[
+    str | None,
+    Field(
+        description="Material the user said is loaded, such as PETG. Needed for a printer that "
+        "does not report it, such as Klipper. Leave it out until the user has said it: do not "
+        "guess it or take it from the sliced file."
+    ),
+]
 WaitS = Annotated[
     float, Field(description="Seconds to wait before returning.", ge=0, le=_WAIT_MAX_S)
 ]
@@ -85,6 +98,10 @@ def _absolute(path: str) -> str:
     if not Path(path).is_absolute():
         raise ToolError(f"{path!r} is not an absolute path")
     return path
+
+
+def _loaded(filament: str | None) -> list[str]:
+    return [] if filament is None else [f"--loaded-filament={filament}"]
 
 
 class _Tools:
@@ -164,7 +181,14 @@ class _Tools:
             str | None, Field(description="Printer preset (default: the config's).")
         ] = None,
         process: Preset = None,
-        filament: Preset = None,
+        filament: Annotated[
+            str | None,
+            Field(
+                description="Filament preset for the filament that is loaded, by name or file "
+                "like `process` (default: the config's). Without one nothing is sliced. Do not "
+                "pick a material yourself."
+            ),
+        ] = None,
         bed_type: Annotated[
             str | None, Field(description="Build plate (default: the printer model's).")
         ] = None,
@@ -172,10 +196,10 @@ class _Tools:
         """
         Slice a model for the printer and check the result: into a .gcode.3mf with Bambu
         Studio for a Bambu printer, into a .gcode with OrcaSlicer for a Klipper printer.
-        `job` has the print time, filament weight and type; `problems` and `warnings` say
-        what is wrong.
-        The process and filament presets default to the printer preset's. For a custom
-        preset, `changes` lists the settings it changes in its parent.
+        `job` has the print time, filament weight and type, and the first layer's nozzle and
+        bed temperatures in degrees Celsius; `problems` and `warnings` say what is wrong.
+        The process preset defaults to the printer preset's. For a custom preset, `changes`
+        lists the settings it changes in its parent.
         """
         options = {
             "--output": output and _absolute(output),
@@ -190,12 +214,17 @@ class _Tools:
         return self.run("slice", *chosen, "--", _absolute(model))
 
     @_tool(_READ)
-    def check_file(self, file: SlicedFile, plate: Plate = 1) -> dict[str, Any]:
+    def check_file(
+        self, file: SlicedFile, plate: Plate = 1, loaded_filament: LoadedFilament = None
+    ) -> dict[str, Any]:
         """
         Say whether the printer could start a sliced file now, without touching the printer.
-        The checks cannot tell whether the bed is clear.
+        `loaded_filament` has the material and whether the printer or the user named it.
+        Tell the user the `warnings` before they approve the print. The checks cannot tell
+        whether the bed is clear.
         """
-        return self.run("check", f"--plate={plate}", "--", _absolute(file))
+        options = [f"--plate={plate}", *_loaded(loaded_filament)]
+        return self.run("check", *options, "--", _absolute(file))
 
     @_tool(_DESTRUCTIVE)
     def print_file(
@@ -213,6 +242,7 @@ class _Tools:
             str | None,
             Field(description="File name on the printer (default: the file's own name)."),
         ] = None,
+        loaded_filament: LoadedFilament = None,
     ) -> dict[str, Any]:
         """
         Run check_file's checks, upload the file to the printer's storage and start the
@@ -220,7 +250,11 @@ class _Tools:
         `started` says whether the printer took the job, `reply` its answer, and `job` the
         name to give wait_job.
         """
-        options = [f"--plate={plate}", *([f"--name={name}"] if name else [])]
+        options = [
+            f"--plate={plate}",
+            *([f"--name={name}"] if name else []),
+            *_loaded(loaded_filament),
+        ]
         approval = ["--user-approved"] if user_approved else []
         return self.run("print", *options, *approval, "--", _absolute(file))
 

@@ -67,8 +67,7 @@ class PresetChoice:
     """
     filament: str | None = None
     """
-    Defaults to the first of the printer preset's `default_filament_profile`, or else
-    of its printer model's `default_materials`.
+    It has no default: the printer preset's is most often PLA, whatever is loaded.
     """
     bed_type: str | None = None
     """
@@ -337,11 +336,17 @@ def resolve(library: Library, choice: PresetChoice) -> Presets:
     """
     Merge the presets that `choice` names, filling in the printer preset's defaults.
 
-    Raises `PrinterError` when no printer preset is named, a preset is missing, the
-    process or filament preset is for another printer, or nothing names a build plate.
+    Raises `PrinterError` when no printer or filament preset is named, a preset is missing,
+    the process or filament preset is for another printer, or nothing names a build plate.
     """
     if not choice.machine:
         raise PrinterError("no printer preset: pass --machine (culm presets machine lists them)")
+    if not choice.filament:
+        raise PrinterError(
+            "no filament preset: find out which filament is loaded, from the printer or the "
+            "user, and pass its preset with --filament "
+            f"(culm presets filament --machine '{choice.machine}' lists them)"
+        )
     machine = library.flatten("machine", choice.machine)
     vendor = library.vendor("machine", choice.machine)
 
@@ -352,14 +357,10 @@ def resolve(library: Library, choice: PresetChoice) -> Presets:
                 return library.flatten("machine", name, vendor)
         return {}
 
-    def default_filament() -> str | None:
-        own = first(machine.get("default_filament_profile"))
-        return own or first(str(model().get("default_materials", "")).split(";"))
-
     names = {
         "machine": choice.machine,
         "process": choice.process or first(machine.get("default_print_profile")),
-        "filament": choice.filament or default_filament(),
+        "filament": choice.filament,
     }
     merged: dict[str, Mapping[str, object]] = {"machine": machine}
     changes: dict[str, Mapping[str, object]] = {}

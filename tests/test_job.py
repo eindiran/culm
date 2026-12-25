@@ -127,6 +127,18 @@ def test_printer_problems_name_what_blocks_a_start(
     assert expected in problems[0]
 
 
+def test_the_temperatures_are_the_first_layers_on_the_files_build_plate(
+    sliced_file: Callable[..., Path],
+) -> None:
+    settings = {
+        "nozzle_temperature_initial_layer": "245",
+        "textured_plate_temp_initial_layer": "70",
+        "cool_plate_temp_initial_layer": "0",
+    }
+    job = read_job(sliced_file(changes=settings))
+    assert (job.nozzle_temperature, job.bed_temperature) == (245, 70)
+
+
 @pytest.mark.parametrize(
     ("settings", "expected"),
     [

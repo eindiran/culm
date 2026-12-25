@@ -24,7 +24,9 @@ EXIT_INTERRUPTED = 130
 
 
 def _args(file: Path, *, approved: bool) -> argparse.Namespace:
-    return argparse.Namespace(file=file, plate=1, name=None, user_approved=approved, json=False)
+    return argparse.Namespace(
+        file=file, plate=1, name=None, loaded_filament=None, user_approved=approved, json=False
+    )
 
 
 def test_print_without_approval_uploads_and_starts_nothing(

@@ -26,6 +26,8 @@ PRUSA_SUMMARY = """\
 ; nozzle_diameter = 0.4
 ; printer_model = MK4
 """
+# What the user says is loaded: the filament the file is sliced for.
+PETG = "--loaded-filament=PETG"
 
 
 @pytest.fixture
@@ -250,7 +252,7 @@ def test_status_says_whether_the_printer_can_take_a_job(
 def test_check_compares_the_file_with_the_model_the_nozzle_and_the_limits(
     moonraker: FakeMoonraker, config: Callable[..., str], gcode: Path
 ) -> None:
-    result = cli.run(["check", str(gcode), config()])
+    result = cli.run(["check", str(gcode), PETG, config()])
     assert (result.code, result.lines[-1]) == (0, "no problems found")
     # The file names no build plate, and gets no line for one.
     assert not [line for line in result.lines if line.startswith("bed type")]
@@ -263,7 +265,7 @@ def test_check_compares_the_file_with_the_model_the_nozzle_and_the_limits(
     )
     moonraker.nozzle_diameter = 0.6
     unfit = cli.run(
-        ["check", str(gcode), config('model = "Voron 2.4"', limits="max_print_minutes = 30")]
+        ["check", str(gcode), PETG, config('model = "Voron 2.4"', limits="max_print_minutes = 30")]
     )
     assert (unfit.code, unfit.document["problems"]) == (
         1,
@@ -277,10 +279,44 @@ def test_check_compares_the_file_with_the_model_the_nozzle_and_the_limits(
         cli.run(["check", str(gcode), "--plate=2", config()])
 
 
+def test_a_print_whose_loaded_filament_nobody_named_is_refused(
+    moonraker: FakeMoonraker, config: Callable[..., str], gcode: Path
+) -> None:
+    for command in (["check"], ["print", "--user-approved"]):
+        result = cli.run([*command, str(gcode), config()])
+        assert result.code == 1
+        assert result.document["loaded_filament"] == {"type": None, "source": None}
+        assert result.document["problems"] == [
+            "the printer does not report which filament is loaded: ask the user, and pass "
+            "what they say with --loaded-filament"
+        ]
+    assert moonraker.files == {}
+    assert moonraker.asked("POST /printer/print") == []
+
+
+def test_the_filament_the_user_names_is_compared_with_the_files(
+    moonraker: FakeMoonraker, config: Callable[..., str], gcode: Path
+) -> None:
+    other = cli.run(["print", str(gcode), "--loaded-filament=PLA", "--user-approved", config()])
+    assert (other.code, other.document["problems"]) == (
+        1,
+        ["the file is sliced for PETG, the user says PLA is loaded"],
+    )
+    assert moonraker.files == {}
+    variant = cli.run(["check", str(gcode), "--loaded-filament=PETG-CF", config()])
+    assert (variant.code, variant.document["loaded_filament"], variant.document["warnings"]) == (
+        0,
+        {"type": "PETG-CF", "source": "user"},
+        ["the file is sliced for PETG, the user says PETG-CF is loaded"],
+    )
+    with pytest.raises(PrinterError, match="is not a material, such as PETG"):
+        cli.run(["check", str(gcode), "--loaded-filament= ", config()])
+
+
 def test_print_without_approval_uploads_and_starts_nothing(
     moonraker: FakeMoonraker, config: Callable[..., str], gcode: Path
 ) -> None:
-    result = cli.run(["print", str(gcode), config()])
+    result = cli.run(["print", str(gcode), PETG, config()])
     assert (result.code, result.document["approval_missing"]) == (1, True)
     assert moonraker.files == {}
     assert moonraker.asked("POST /printer/print") == []
@@ -289,7 +325,7 @@ def test_print_without_approval_uploads_and_starts_nothing(
 def test_an_approved_print_uploads_the_file_and_then_starts_it(
     moonraker: FakeMoonraker, config: Callable[..., str], gcode: Path
 ) -> None:
-    result = cli.run(["print", str(gcode), "--user-approved", config()])
+    result = cli.run(["print", str(gcode), PETG, "--user-approved", config()])
     assert (result.code, result.lines[-2:]) == (
         0,
         ["uploaded as cube.gcode", "started: Moonraker answered ok"],
@@ -308,7 +344,7 @@ def test_a_printer_that_took_another_job_while_the_file_went_up_is_sent_no_start
 ) -> None:
     # The status at the check is idle; the one asked for before the start is not.
     moonraker.script = [{}, {"print_stats": {"state": "printing", "filename": "other.gcode"}}]
-    result = cli.run(["print", str(gcode), "--user-approved", config()])
+    result = cli.run(["print", str(gcode), PETG, "--user-approved", config()])
     assert (result.code, result.document["started"]) == (1, False)
     assert result.lines[-1] == (
         "not started: not sent: the printer is not idle: its state is printing"
@@ -320,7 +356,7 @@ def test_a_start_that_moonraker_refuses_is_reported_with_its_reason(
     moonraker: FakeMoonraker, config: Callable[..., str], gcode: Path
 ) -> None:
     moonraker.refuses["start"] = "Print Start Failed: file not found"
-    result = cli.run(["print", str(gcode), "--user-approved", config()])
+    result = cli.run(["print", str(gcode), PETG, "--user-approved", config()])
     assert (result.code, result.document["started"]) == (1, False)
     assert result.lines[-1] == (
         "not started: Moonraker answered 400: Print Start Failed: file not found"

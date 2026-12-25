@@ -48,11 +48,11 @@ pre-commit install
 | --- | --- |
 | `culm printers` | Lists the printers of the config |
 | `culm add-printer NAME HOST` | Adds a printer to the config |
-| `culm slice MODEL` | Slices an STL or 3MF into `MODEL.gcode.3mf` (`bambu`) or `MODEL.gcode` (`klipper`) and checks the result |
+| `culm slice MODEL --filament PRESET` | Slices an STL or 3MF into `MODEL.gcode.3mf` (`bambu`) or `MODEL.gcode` (`klipper`) and checks the result |
 | `culm presets KIND` | Lists the machine, process or filament presets |
 | `culm status` | Prints firmware, state and temperatures, and why the printer cannot take a job |
 | `culm files` | Lists the files in the printer's storage. `--delete NAME` deletes one |
-| `culm check FILE` | Lists what keeps the printer from starting a sliced file |
+| `culm check FILE` | Lists what keeps the printer from starting a sliced file. `klipper` needs `--loaded-filament TYPE`, such as `PETG`, here and for `print` |
 | `culm print FILE --user-approved` | Runs the same checks, uploads the file, starts the print |
 | `culm watch` | Follows a job until the printer is idle. `--job NAME` waits for the job `print` named |
 | `culm pause`, `resume`, `stop` | Controls the current job |

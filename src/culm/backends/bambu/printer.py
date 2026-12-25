@@ -30,7 +30,7 @@ from culm.backends.bambu.job import (
 )
 from culm.backends.bambu.session import PrinterSession
 from culm.backends.bambu.slicer import SLICED_SUFFIX, StudioSlicer
-from culm.backends.bambu.status import IDLE_STATES, as_document, status_of
+from culm.backends.bambu.status import IDLE_STATES, as_document, external_spool, status_of
 from culm.backends.bambu.storage import Storage
 from culm.backends.base import (
     Job,
@@ -44,6 +44,7 @@ from culm.backends.base import (
     StoredFile,
 )
 from culm.errors import PrinterError
+from culm.filament import FilamentCheck, base_material
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -285,3 +286,19 @@ class BambuPrinter(Printer):
         if not isinstance(job, PrintJob) or not isinstance(link, BambuLink):
             raise PrinterError("a Bambu printer checks a .gcode.3mf over its own connection")
         return job_problems(job, link.state, limits)
+
+    def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
+        """
+        The external spool's filament, which `job_problems` compares with the job's. `stated`
+        only has to agree with it.
+        """
+        if not isinstance(link, BambuLink):
+            raise PrinterError("a Bambu printer reports its filament over its own connection")
+        spool = external_spool(link.state.status)
+        loaded = str(spool.get("tray_type") or "") if spool else ""
+        if not loaded:
+            return FilamentCheck(None, None)
+        problems = ()
+        if stated is not None and base_material(stated) != base_material(loaded):
+            problems = (f"the user says {stated} is loaded, the printer reports {loaded}",)
+        return FilamentCheck(loaded, "printer", problems)

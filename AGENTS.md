@@ -11,6 +11,7 @@ on what it covers.
 - `epistem/bambu-studio-gcode-header-lines.md`: Print time and filament weight in the header of a Bambu Studio G-code
 - `epistem/ffmpeg-rejects-printer-certificate.md`: ffmpeg rejects a Bambu printer's certificate, also with Bambu's CA file
 - `epistem/ffmpeg-tls-verify-option-differs.md`: ffmpeg's certificate option for an RTSP input differs between versions
+- `epistem/filament-never-assumed.md`: culm assumes no filament material for a slice or a print
 - `epistem/h2s-accepts-ledctrl.md`: An H2S in Developer Mode accepts ledctrl from an MQTT client
 - `epistem/h2s-answers-mqtt-status-requests.md`: An H2S answers the documented MQTT status requests
 - `epistem/h2s-camera-stream.md`: The H2S camera stream: RTSP over TLS on port 322, H.264 at 1680x1080

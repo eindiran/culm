@@ -39,6 +39,8 @@ PRUSA_SLICER_END = """\
 ; estimated printing time (silent mode) = 1d 2h 0m 0s
 
 ; prusaslicer_config = begin
+; first_layer_bed_temperature = 85
+; first_layer_temperature = 230
 ; filament_type = PETG
 ; nozzle_diameter = 0.4
 ; printer_model = MK4
@@ -64,6 +66,8 @@ def test_the_summary_and_the_settings_prusaslicer_writes_at_the_end_are_read(
         filament_types=("PETG",),
         print_seconds=25 * 3600 + 125,
         filament_grams=3.68,
+        nozzle_temperature=230,
+        bed_temperature=85,
     )
 
 

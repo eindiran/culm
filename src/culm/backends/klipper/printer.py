@@ -450,7 +450,7 @@ class KlipperPrinter(Printer):
         Option("model", str, "the printer model a sliced file has to name"),
         Option("machine", str, "OrcaSlicer printer preset that culm slice uses"),
         Option("process", str, "OrcaSlicer process preset (default: the printer preset's)"),
-        Option("filament", str, "OrcaSlicer filament preset (default: the printer preset's)"),
+        Option("filament", str, "OrcaSlicer filament preset for a slice that names none"),
         Option("bed_type", str, "build plate for a slice, such as Textured PEI Plate"),
     )
 
@@ -547,8 +547,6 @@ class KlipperPrinter(Printer):
     def job_problems(self, job: Job, link: Link, limits: Limits) -> list[str]:
         """
         Compare the file with the printer's `model` and its nozzle, and with the limits.
-
-        Klipper does not know which filament is loaded, so the file's is not compared.
         """
         if not isinstance(link, KlipperLink):
             raise PrinterError("a Klipper printer checks a file over its own connection")

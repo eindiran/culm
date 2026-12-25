@@ -20,7 +20,7 @@ snapshot_url = "http://voron.example/webcam/?action=snapshot"
 model = "Voron 2.4 350"     # the printer model a sliced file has to name
 machine = "Voron 2.4 350 0.4 nozzle"   # OrcaSlicer printer preset for culm slice
 process = "0.20mm Standard @Voron"     # default: the printer preset's
-filament = "Generic ABS @System"       # default: the printer preset's
+filament = "Generic ABS @System"       # for a slice that names none
 bed_type = "Textured PEI Plate"
 
 [limits]                    # no limit applies until a key is set
@@ -28,10 +28,10 @@ max_print_minutes = 360
 max_filament_grams = 300
 
 [slicer]                    # the presets here are for a Bambu printer
-machine = "Bambu Lab H2S 0.4 nozzle"   # printer preset; the next three default from it
-process = "0.20mm Standard @BBL H2S"
-filament = "Bambu PLA Basic @BBL H2S"
-bed_type = "Textured PEI Plate"
+machine = "Bambu Lab H2S 0.4 nozzle"   # printer preset
+process = "0.20mm Standard @BBL H2S"   # default: the printer preset's
+filament = "Bambu PLA Basic @BBL H2S"  # for a slice that names none
+bed_type = "Textured PEI Plate"        # default: the printer model's
 studio_app = "/Applications/BambuStudio.app/Contents"
 saved_presets = "~/Library/Application Support/BambuStudio/user"
 orca_app = "/Applications/OrcaSlicer.app/Contents"

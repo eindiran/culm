@@ -36,6 +36,7 @@ from culm.config import (
     load_config,
 )
 from culm.errors import PrinterError
+from culm.filament import base_material
 from culm.notify import NotifyError, Ntfy, read_topic
 from culm.presets import KINDS, SLICE_TIMEOUT_S
 from culm.watcher import EventLog, Watcher
@@ -56,7 +57,7 @@ through the camera. It also slices the model, with Bambu Studio or OrcaSlicer.
 """
 _EPILOG = """\
 A print, from a model to the finished part:
-  culm slice part.stl
+  culm slice part.stl --filament 'Bambu PETG Basic @BBL H2S'
   culm check part.gcode.3mf
   culm snapshot bed.jpg
   culm print part.gcode.3mf --user-approved
@@ -100,6 +101,8 @@ def _job_document(path: Path, job: Job) -> dict[str, object]:
         "nozzle_diameter": job.nozzle_diameter,
         "bed_type": job.bed_type,
         "filament_types": list(job.filament_types),
+        "nozzle_temperature": job.nozzle_temperature,
+        "bed_temperature": job.bed_temperature,
         "print_minutes": None if job.print_seconds is None else round(job.print_seconds / 60),
         "filament_grams": job.filament_grams,
     }
@@ -146,11 +149,28 @@ def files(args: argparse.Namespace, target: Target) -> Result:
     return Result(0, document, [f"{f.size:>10}  {f.name}" for f in found] or ["no files"])
 
 
-def _check(path: Path, job: Job, link: Link, target: Target) -> Result:
-    problems = [*link.problems(), *target.printer.job_problems(job, link, target.limits)]
-    job_document = _job_document(path, job)
-    lines = [*_job_lines(job_document), *(f"problem: {p}" for p in problems)]
-    return Result(1 if problems else 0, {"job": job_document, "problems": problems}, lines)
+def _check(args: argparse.Namespace, job: Job, link: Link, target: Target) -> Result:
+    printer = target.printer
+    filament = printer.check_filament(job, link, args.loaded_filament)
+    problems = [
+        *link.problems(),
+        *printer.job_problems(job, link, target.limits),
+        *filament.problems,
+    ]
+    job_document = _job_document(args.file, job)
+    document: dict[str, object] = {
+        "job": job_document,
+        "loaded_filament": {"type": filament.loaded, "source": filament.source},
+        "warnings": list(filament.warnings),
+        "problems": problems,
+    }
+    lines = [
+        *_job_lines(job_document),
+        *([f"loaded filament: {filament.loaded} ({filament.source})"] if filament.loaded else []),
+        *(f"warning: {w}" for w in filament.warnings),
+        *(f"problem: {p}" for p in problems),
+    ]
+    return Result(1 if problems else 0, document, lines)
 
 
 def check(args: argparse.Namespace, target: Target) -> Result:
@@ -159,7 +179,7 @@ def check(args: argparse.Namespace, target: Target) -> Result:
     """
     job = target.printer.read_job(args.file, args.plate)
     with target.printer.link() as link:
-        result = _check(args.file, job, link, target)
+        result = _check(args, job, link, target)
     if not result.code:
         result.lines.append("no problems found")
     return result
@@ -173,7 +193,7 @@ def start(args: argparse.Namespace, target: Target) -> Result:
     name = printer.upload_name(args.name or args.file.name)
     job = printer.read_job(args.file, args.plate)
     with printer.link() as link:
-        result = _check(args.file, job, link, target)
+        result = _check(args, job, link, target)
         if result.code:
             result.document.update(started=False)
             result.lines.append("not started")
@@ -593,6 +613,15 @@ def _number[N: (int, float)](kind: type[N], minimum: float, unit: str = "") -> C
     return parse
 
 
+def _material(text: str) -> str:
+    """
+    An argparse type: the name of a filament material.
+    """
+    if base_material(text) is None:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a material, such as PETG")
+    return text.strip()
+
+
 def _common(*, printer: bool) -> argparse.ArgumentParser:
     """
     The options every command takes. Those for reaching the printer are left out of the
@@ -728,7 +757,8 @@ def _parser(
     slice_parser.add_argument(
         "--filament",
         metavar="PRESET",
-        help="filament preset, named like --process (default: the printer preset's)",
+        help="filament preset, named like --process, for the filament that is loaded "
+        "(default: the config's; without one nothing is sliced)",
     )
     slice_parser.add_argument(
         "--bed-type", metavar="PLATE", help="build plate (default: the printer model's)"
@@ -776,6 +806,13 @@ def _parser(
             default=1,
             metavar="N",
             help="plate of the file (default: %(default)s)",
+        )
+        job_parser.add_argument(
+            "--loaded-filament",
+            type=_material,
+            metavar="TYPE",
+            help="material the user says is loaded, such as PETG; needed for a printer that "
+            "does not report it, such as Klipper",
         )
     print_parser.add_argument(
         "--name", help="file name on the printer, ending like FILE's (default: FILE's)"

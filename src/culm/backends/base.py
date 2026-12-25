@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Protocol, Self
 
 from culm.errors import PrinterError
+from culm.filament import FilamentCheck, compare
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -258,6 +259,20 @@ class Job(Protocol):
     def filament_types(self) -> tuple[str, ...]:
         """
         Material of each filament the job uses, such as PLA.
+        """
+        ...
+
+    @property
+    def nozzle_temperature(self) -> float | None:
+        """
+        The nozzle temperature of the first layer, in degrees Celsius.
+        """
+        ...
+
+    @property
+    def bed_temperature(self) -> float | None:
+        """
+        The bed temperature of the first layer, in degrees Celsius.
         """
         ...
 
@@ -550,3 +565,22 @@ class Printer(ABC):
         Reasons the job does not fit the printer behind `link` or the limits.
         """
         raise NotImplementedError(f"checking a sliced file against a {self.backend} printer")
+
+    def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
+        """
+        Compare the job's filament with the loaded one. `stated` is the material the user
+        says is loaded.
+
+        This is for a printer that does not report its filament: without `stated` the job
+        has a problem.
+        """
+        if stated is None:
+            return FilamentCheck(
+                None,
+                None,
+                problems=(
+                    "the printer does not report which filament is loaded: ask the user, and "
+                    "pass what they say with --loaded-filament",
+                ),
+            )
+        return compare(job.filament_types, stated)

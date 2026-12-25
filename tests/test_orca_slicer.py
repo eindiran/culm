@@ -83,6 +83,7 @@ lines = [
     "; curr_bed_type = " + bed,
     "; textured_plate_temp_initial_layer = 60",
     "; cool_plate_temp_initial_layer = 0",
+    "; nozzle_temperature_initial_layer = 220",
     "; filament_type = " + ";".join(presets["filament"]["filament_type"]),
     "; nozzle_diameter = 0.4",
     "; printer_model = " + presets["machine"]["printer_model"],
@@ -117,7 +118,7 @@ def orca(tmp_path: Path) -> OrcaSlicer:
     executable.parent.mkdir(parents=True)
     executable.write_text(FAKE_ORCA.format(python=sys.executable), encoding="utf-8")
     executable.chmod(0o755)
-    choice = PresetChoice(machine="Acme One 0.4", bed_type="Textured PEI Plate")
+    choice = PresetChoice("Acme One 0.4", None, "Generic PLA @System", "Textured PEI Plate")
     return OrcaSlicer(app, profiles, tmp_path / "saved", choice)
 
 
@@ -165,7 +166,8 @@ def test_the_library_lists_every_vendors_printers_and_one_printers_presets(
 def test_a_slice_needs_a_build_plate_from_the_choice_or_the_printer_preset(
     orca: OrcaSlicer, cube: Path, tmp_path: Path
 ) -> None:
-    unnamed = OrcaSlicer(orca.app, orca.profiles, orca.saved_presets, PresetChoice("Acme One 0.4"))
+    no_plate = PresetChoice("Acme One 0.4", filament="Generic PLA @System")
+    unnamed = OrcaSlicer(orca.app, orca.profiles, orca.saved_presets, no_plate)
     with pytest.raises(PrinterError, match="no default build plate: pass --bed-type"):
         unnamed.slice(cube, tmp_path / "cube.gcode")
     own = PresetChoice("Aardvark 0.4", filament="Generic PLA @System", process="Standard @Acme")
@@ -213,7 +215,10 @@ def test_culm_slice_writes_gcode_for_a_klipper_printer_with_its_presets(
     orca: OrcaSlicer, cube: Path, tmp_path: Path
 ) -> None:
     printer = 'machine = "Acme One 0.4"\nbed_type = "Textured PEI Plate"'
-    result = cli.run(["slice", str(cube), _config(orca, tmp_path, printer)])
+    config = _config(orca, tmp_path, printer)
+    with pytest.raises(PrinterError, match="no filament preset"):
+        cli.run(["slice", str(cube), config])
+    result = cli.run(["slice", str(cube), "--filament=Generic PLA @System", config])
     output = tmp_path / "cube.gcode"
     assert (result.code, result.document["output"]) == (0, str(output))
     assert (result.document["slicer"], result.document["bed_type"]) == (
@@ -228,12 +233,27 @@ def test_culm_slice_writes_gcode_for_a_klipper_printer_with_its_presets(
         ["PLA"],
     )
     assert (job["printer_model"], job["bed_type"]) == ("Acme One", "Textured PEI Plate")
+    assert (job["nozzle_temperature"], job["bed_temperature"]) == (220, 60)
+    assert "nozzle temperature: 220.0" in result.lines
+
+
+def test_a_filament_in_the_config_is_used_for_a_slice_that_names_none(
+    orca: OrcaSlicer, cube: Path, tmp_path: Path
+) -> None:
+    printer = (
+        'machine = "Acme One 0.4"\nbed_type = "Textured PEI Plate"\n'
+        'filament = "Generic PLA @System"'
+    )
+    result = cli.run(["slice", str(cube), _config(orca, tmp_path, printer)])
+    presets = result.document["presets"]
+    assert isinstance(presets, dict)
+    assert (result.code, presets["filament"]) == (0, "Generic PLA @System")
 
 
 def test_culm_slice_reports_a_bed_that_stays_cold(
     orca: OrcaSlicer, cube: Path, tmp_path: Path
 ) -> None:
-    printer = 'machine = "Acme One 0.4"\nbed_type = "Textured PEI Plate"'
+    printer = 'machine = "Acme One 0.4"\nfilament = "Generic PLA @System"'
     result = cli.run(
         ["slice", str(cube), "--bed-type=Cool Plate", _config(orca, tmp_path, printer)]
     )

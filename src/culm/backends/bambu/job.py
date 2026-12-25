@@ -18,6 +18,7 @@ from xml.etree import ElementTree as ET
 from culm.backends.bambu.status import IDLE_STATES, external_spool, firmware_module
 from culm.backends.base import Limits, limit_problems
 from culm.errors import PrinterError
+from culm.filament import bed_temperature, nozzle_temperature
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -90,6 +91,20 @@ class PrintJob:
         The build plate the file was sliced for, such as `Textured PEI Plate`.
         """
         return self.settings.get("curr_bed_type")
+
+    @property
+    def nozzle_temperature(self) -> float | None:
+        """
+        The nozzle temperature of the first layer, in degrees Celsius.
+        """
+        return nozzle_temperature(self.settings)
+
+    @property
+    def bed_temperature(self) -> float | None:
+        """
+        The bed temperature of the first layer, in degrees Celsius.
+        """
+        return bed_temperature(self.settings)
 
 
 @dataclass
