@@ -161,6 +161,12 @@ def test_trouble_without_a_change_of_state_needs_attention_once() -> None:
     assert tracker.health == frozenset({"0300010000010001"})
 
 
+def test_a_health_notice_is_no_event() -> None:
+    notice = [{"attr": 0x05000200, "code": 0x0003000A}]
+    tracker = Tracker()
+    assert kinds(tracker, report("FINISH"), report("FINISH", hms=notice)) == [[], []]
+
+
 def test_a_report_that_leaves_out_error_and_health_changes_neither() -> None:
     trouble = {"print_error": STOP_ERROR, "hms": [{"attr": 0x03000100, "code": 0x00010001}]}
     tracker = Tracker()

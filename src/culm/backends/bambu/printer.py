@@ -26,6 +26,7 @@ from culm.backends.bambu.job import (
     fitting_filaments,
     job_problems,
     printer_problems,
+    printer_warnings,
     project_file_request,
     read_job,
     slice_problems,
@@ -308,6 +309,14 @@ class BambuPrinter(Printer):
         if not isinstance(job, PrintJob) or not isinstance(link, BambuLink):
             raise PrinterError("a Bambu printer checks a .gcode.3mf over its own connection")
         return job_problems(job, link.state, limits)
+
+    def job_warnings(self, job: Job, link: Link) -> list[str]:
+        """
+        The printer's health notices, which are the same for every job.
+        """
+        if not isinstance(link, BambuLink):
+            raise PrinterError("a Bambu printer checks a .gcode.3mf over its own connection")
+        return printer_warnings(link.state)
 
     def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:
         """

@@ -15,6 +15,7 @@ from culm.backends.bambu.job import (
     fitting_filaments,
     job_problems,
     printer_problems,
+    printer_warnings,
     project_file_request,
     read_job,
 )
@@ -118,7 +119,8 @@ def test_a_matching_job_on_an_idle_printer_has_no_problems(
     ("change", "expected"),
     [
         ({"gcode_state": "RUNNING"}, "not idle"),
-        ({"hms": [{"attr": 1, "code": 2}]}, "1 health messages"),
+        ({"hms": [{"attr": 0x03000100, "code": 0x00020001}]}, "message 0300010000020001"),
+        ({"hms": [{"attr": 1, "code": 2}]}, "message 0000000100000002"),
         ({"sdcard": False}, "insert a USB drive"),
         ({"fun": "3EC1AFFF9CFF"}, "signed commands"),
         ({"ams": {"ams": [{"id": "0", "tray": []}]}}, "an AMS is attached"),
@@ -131,6 +133,15 @@ def test_printer_problems_name_what_blocks_a_start(
     problems = printer_problems(idle_h2s)
     assert len(problems) == 1
     assert expected in problems[0]
+
+
+@pytest.mark.parametrize("code", [0x0003000A, 0x0004000A])
+def test_a_health_notice_is_a_warning_and_no_problem(idle_h2s: PrinterState, code: int) -> None:
+    idle_h2s.status["hms"] = [{"attr": 0x05000200, "code": code}]
+    assert printer_problems(idle_h2s) == []
+    assert printer_warnings(idle_h2s) == [
+        f"the printer reports the health notice 05000200{code:08X}"
+    ]
 
 
 def test_the_temperatures_are_the_first_layers_on_the_files_build_plate(

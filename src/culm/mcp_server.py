@@ -151,7 +151,8 @@ class _Tools:
     ) -> dict[str, Any]:
         """
         The printer's backend, state, current job and temperatures, and in `problems` the
-        reasons it cannot take a job now. `health` lists the printer's standing complaints.
+        reasons it cannot take a job now. `health` lists the printer's standing complaints, and
+        `health_notices` of a `bambu` printer those that keep it from no job.
         `filaments` lists each place that holds filament: its `slot`, the `source` that names
         the material, and whether filament is `present` and `loaded` to the nozzle. A null
         means that the source does not know. A person entered most of it, so confirm it.
