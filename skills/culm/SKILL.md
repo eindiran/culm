@@ -45,14 +45,18 @@ printer and its `backend`, `bambu`, `klipper` or `rrf`.
 
 ## Slicing
 
-- `slice_model` takes an STL or 3MF. The slicers' command lines read no STEP file.
+- `slice_model` takes an STL or 3MF, and with PrusaSlicer also a STEP file.
 - Slice for a `bambu` printer with Bambu Studio unless the user or the config chooses
   OrcaSlicer (`slicer`). Both use the same preset names.
+- Slice for a `klipper` or `rrf` printer with OrcaSlicer unless the user or the config chooses
+  PrusaSlicer (`slicer`: `prusa`). Its presets have other names: take them from
+  `list_presets`, name a `process`, and leave out `bed_type`. The bed temperature is the
+  filament preset's: ask the user which build plate is on the printer.
 - A slice takes its settings from the printer, process and filament presets. To change one,
   pass as `process` a preset the user saved in the slicer (`saved` of `list_presets`), or
   the path of a `.json` file that holds `name`, `inherits` with the name of a shipped
   preset, and the settings that differ, as strings: `"wall_loops": "3"`. The shipped preset
-  files show the names of the settings.
+  files show the names of the settings. PrusaSlicer takes only presets saved in it.
 - Keep a preset file with the project it is for. Do not write into the slicer's own
   directories.
 - For an orientation the user wants to choose, they slice in the slicer's window and export
@@ -74,7 +78,9 @@ printer and its `backend`, `bambu`, `klipper` or `rrf`.
 | `no camera stream` | `bambu`: ask the user to turn on LAN Only Liveview |
 | `cannot reach` | Ask whether the printer is on, and whether its address has changed |
 | `the connection to the printer is down` | The request was not sent: call the tool again |
-| No OrcaSlicer, or no presets as JSON files | The error names the config key that the user has to set |
+| No OrcaSlicer or PrusaSlicer, or no presets as JSON files | The error names the config key that the user has to set |
+| PrusaSlicer has no settings, or no printer preset of that name | Ask the user to add the printer in PrusaSlicer's setup wizard |
+| A post-processing script | Ask the user for another process preset, or to slice in PrusaSlicer's window |
 | `unknown key` | A key in the config is misspelled: the message lists the right ones |
 
 ## Rules
@@ -107,3 +113,5 @@ Say which one is needed and wait:
   has a password. culm has no camera there: ask the user to look at the bed and the print.
 - To slice with OrcaSlicer: `orca_profiles` under `[slicer]`, with the path of
   `resources/profiles` in a checkout of its source at the app's version.
+- To slice with PrusaSlicer: the printer added in its setup wizard, and `slicer = "prusa"`,
+  `machine` and `process` in the printer's table.

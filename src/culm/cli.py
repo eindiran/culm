@@ -46,15 +46,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from culm.backends.base import Job, Printer, Reply, Status
-    from culm.presets import Library
 
 HOST_VARIABLE = "CULM_HOST"
 PRINTER_VARIABLE = "CULM_PRINTER"
 _DESCRIPTION = """\
 Drive a 3D printer on the LAN, a Bambu Lab printer, a Klipper printer behind Moonraker or
 a RepRapFirmware printer: check a sliced file against the printer, start and follow the
-print, and look at the bed through the camera. It also slices the model, with Bambu Studio
-or OrcaSlicer.
+print, and look at the bed through the camera. It also slices the model, with Bambu Studio,
+OrcaSlicer or PrusaSlicer.
 """
 _EPILOG = """\
 A print, from a model to the finished part:
@@ -478,7 +477,7 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
         for key in ("machine", "process", "filament", "bed_type")
         if (value := getattr(args, key))
     }
-    slicer = printer.slicer(config.slicer, chosen, args.slicer)
+    slicer = printer.make_slicer(config.slicer, chosen, args.slicer)
     output = args.output or args.model.with_name(f"{args.model.stem}{printer.sliced_suffix}")
     printer.upload_name(output.name)
     report = slicer.slice(args.model, output, args.slice_timeout)
@@ -491,7 +490,7 @@ def slice_command(args: argparse.Namespace, config: Config) -> Result:
         "slicer": slicer.name,
         "job": job_document,
         "presets": presets,
-        "bed_type": report.presets.bed_type,
+        "bed_type": report.presets.bed_type or None,
         "changes": {kind: dict(changed) for kind, changed in report.presets.changes.items()},
         "warnings": list(report.warnings),
         "problems": problems,
@@ -517,33 +516,11 @@ def presets_command(args: argparse.Namespace, config: Config) -> Result:
     List the presets the printer's slicer ships and the ones saved in it, optionally only
     those for one printer preset.
     """
-    slicer = _slicing_printer(args, config).slicer(config.slicer, {}, args.slicer)
-    if args.machine and args.machine not in slicer.library().names("machine"):
-        raise PrinterError(
-            f"{slicer.name} has no printer preset named {args.machine!r} "
-            "(culm presets machine lists them)"
-        )
-    library = slicer.library(args.machine)
-    names = library.names(args.kind)
-    shipped = set(library.names(args.kind, saved=False))
-    if args.machine and args.kind != "machine":
-        names = [name for name in names if _is_for(library, args.kind, name, args.machine)]
-    own = [name for name in names if name not in shipped]
-    lines = [f"{name} (saved in {slicer.name})" if name in own else name for name in names]
-    return Result(0, {"presets": names, "saved": own}, lines or ["no presets"])
-
-
-def _is_for(library: Library, kind: str, name: str, machine: str) -> bool:
-    """
-    Whether a preset can be sliced with for the printer preset `machine`. One that lists
-    no printers is for all of them. A saved preset whose parent is another vendor's is
-    not for this library's printers.
-    """
-    try:
-        printers = library.flatten(kind, name).get("compatible_printers")
-    except PrinterError:
-        return False
-    return not printers or (isinstance(printers, list) and machine in printers)
+    slicer = _slicing_printer(args, config).make_slicer(config.slicer, {}, args.slicer)
+    listed = slicer.presets(args.kind, args.machine)
+    own = [name for name in listed.names if name in listed.saved]
+    lines = [f"{name} (saved in {slicer.name})" if name in own else name for name in listed.names]
+    return Result(0, {"presets": list(listed.names), "saved": own}, lines or ["no presets"])
 
 
 def printers_command(args: argparse.Namespace, config: Config) -> Result:
@@ -761,6 +738,7 @@ def _add_printer_arguments(parser: argparse.ArgumentParser) -> None:
                 parser.add_argument(
                     _flag(option.name),
                     type=kinds[option.kind],
+                    choices=option.choices or None,
                     metavar=option.name.rsplit("_", 1)[-1].upper(),
                     help=described,
                 )
@@ -801,7 +779,9 @@ def _parser(
         "Slice a model for the printer that --printer names.",
         local=True,
     )
-    slice_parser.add_argument("model", type=Path, help="an STL or 3MF model")
+    slice_parser.add_argument(
+        "model", type=Path, help="an STL or 3MF model, or a STEP file for prusa"
+    )
     slice_parser.add_argument(
         "--output",
         type=Path,
@@ -815,7 +795,8 @@ def _parser(
         "--process",
         metavar="PRESET",
         help="process preset: a name that presets lists, or the path of a preset .json file "
-        "that holds what differs from the preset it inherits (default: the printer preset's)",
+        "that holds what differs from the preset it inherits (default: the printer preset's). "
+        "prusa takes only names and has no default",
     )
     slice_parser.add_argument(
         "--filament",
@@ -824,7 +805,9 @@ def _parser(
         "(default: the config's; without one nothing is sliced)",
     )
     slice_parser.add_argument(
-        "--bed-type", metavar="PLATE", help="build plate (default: the printer model's)"
+        "--bed-type",
+        metavar="PLATE",
+        help="build plate (default: the printer model's; not for prusa)",
     )
     slice_parser.add_argument(
         "--slice-timeout",
@@ -848,8 +831,9 @@ def _parser(
         slicing_parser.add_argument(
             "--slicer",
             choices=SLICERS,
-            help="Bambu Studio or OrcaSlicer (default: for a Bambu printer the config's "
-            "bambu_slicer, or else studio; for any other printer orca, the only one)",
+            help="Bambu Studio, OrcaSlicer or PrusaSlicer. A Bambu printer takes studio or orca "
+            "(default: the config's bambu_slicer, or else studio), any other printer orca or "
+            "prusa (default: the slicer in its table, or else orca)",
         )
 
     add("printers", printers_command, "List the printers of the config.", local=True)

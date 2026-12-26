@@ -12,8 +12,8 @@ Backends:
 | Backend | Printer | Slicer |
 | --- | --- | --- |
 | `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) or [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
-| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
-| `rrf` | [RepRapFirmware](https://github.com/Duet3D/RepRapFirmware) 2 or 3 on a Duet or similar board in standalone mode | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
+| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
+| `rrf` | [RepRapFirmware](https://github.com/Duet3D/RepRapFirmware) 2 or 3 on a Duet or similar board in standalone mode | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
 
 ## Install
 
@@ -43,6 +43,7 @@ Python 3.12 or newer, on macOS, Linux or Windows.
 | `rrf` | Printer preset | `machine` in the printer's table, or `--machine`, such as `Troodon 2.0 RRF 0.4 nozzle`, with `bed_type` where the preset names no build plate |
 | `rrf` | Filament | `--loaded-filament` names it: the firmware does not know its material |
 | All | OrcaSlicer | Installed, to slice with it. `orca_profiles` under `[slicer]` names `resources/profiles` in a checkout of its source at the app's version |
+| `klipper`, `rrf` | PrusaSlicer | Installed, with the printer added in its setup wizard. `slicer = "prusa"` in the printer's table, or `--slicer prusa`, slices with it. `machine` and `process` name its presets, and `bed_type` is left out |
 | `klipper` | Filament | [Happy Hare](https://github.com/moggieuk/Happy-Hare)'s gate map, or the active spool in [Spoolman](https://github.com/Donkie/Spoolman). Without them `--loaded-filament` names it |
 | `klipper` | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url`. `snapshot_key_file` holds the key of a camera that wants one as `X-Api-Key` |
 | All | [ntfy](https://ntfy.sh) topic | `~/.config/culm/ntfy_topic`, for the watcher. Whoever knows the topic can read it |

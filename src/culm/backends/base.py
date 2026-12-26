@@ -383,6 +383,10 @@ class Option:
     name: str
     kind: type[str] | type[int] | type[bool] | type[Path]
     help: str
+    choices: tuple[str, ...] = ()
+    """
+    The values it can have. Empty for any value of its kind.
+    """
 
 
 class Link(ABC):
@@ -539,7 +543,7 @@ class Printer(ABC):
         Raise `PrinterError` for a setting that no later attempt to connect can get past.
         """
 
-    def slicer(
+    def make_slicer(
         self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
     ) -> Slicer:
         """

@@ -36,8 +36,8 @@ ask the user. Never assume PLA or any other material.
 
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
 user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
-printer, or with OrcaSlicer where the user chose it, and a .gcode with OrcaSlicer for a
-Klipper or RepRapFirmware printer.
+printer, or with OrcaSlicer where the user chose it, and a .gcode with OrcaSlicer or
+PrusaSlicer for a Klipper or RepRapFirmware printer.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament, its
 nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
@@ -78,14 +78,15 @@ Preset = Annotated[
     str | None,
     Field(
         description="Preset name, as list_presets gives it, or the absolute path of a preset "
-        ".json file that holds what differs from the preset it inherits."
+        ".json file that holds what differs from the preset it inherits. PrusaSlicer takes "
+        "only names."
     ),
 ]
 Slicer = Annotated[
-    Literal["studio", "orca"] | None,
+    Literal["studio", "orca", "prusa"] | None,
     Field(
-        description="Bambu Studio or OrcaSlicer, when the user asked for one (default: the "
-        "config's). Any other printer than a Bambu takes only orca."
+        description="Bambu Studio, OrcaSlicer or PrusaSlicer, when the user asked for one "
+        "(default: the config's). A Bambu printer takes studio or orca, any other orca or prusa."
     ),
 ]
 LoadedFilament = Annotated[
@@ -197,7 +198,10 @@ class _Tools:
     @_tool(_WRITE)
     def slice_model(  # noqa: PLR0913 - one parameter for each option of the command
         self,
-        model: Annotated[str, Field(description="Absolute path of an STL or 3MF model.")],
+        model: Annotated[
+            str,
+            Field(description="Absolute path of an STL or 3MF model, or a STEP file for prusa."),
+        ],
         *,
         output: Annotated[
             str | None,
@@ -216,7 +220,8 @@ class _Tools:
             ),
         ] = None,
         bed_type: Annotated[
-            str | None, Field(description="Build plate (default: the printer model's).")
+            str | None,
+            Field(description="Build plate (default: the printer model's). Not for prusa."),
         ] = None,
         slicer: Slicer = None,
     ) -> dict[str, Any]:
@@ -225,8 +230,8 @@ class _Tools:
         printer, into a .gcode for any other. `slicer` says what sliced it.
         `job` has the print time, filament weight and type, and the first layer's nozzle and
         bed temperatures in degrees Celsius; `problems` and `warnings` say what is wrong.
-        The process preset defaults to the printer preset's. For a custom preset, `changes`
-        lists the settings it changes in its parent.
+        The process preset defaults to the printer preset's, and PrusaSlicer needs it named.
+        For a custom preset, `changes` lists the settings it changes in its parent.
         """
         options = {
             "--output": output and _absolute(output),

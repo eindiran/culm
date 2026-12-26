@@ -19,10 +19,11 @@ api_key_file = "~/.config/culm/voron_api_key"   # for a machine Moonraker does n
 snapshot_url = "http://voron.example/webcam/?action=snapshot"
 snapshot_key_file = "~/.config/culm/voron_camera_key"   # for a camera that wants X-Api-Key
 model = "Voron 2.4 350"     # the printer model a sliced file has to name
-machine = "Voron 2.4 350 0.4 nozzle"   # OrcaSlicer printer preset for culm slice
-process = "0.20mm Standard @Voron"     # default: the printer preset's
+slicer = "orca"             # or "prusa", whose preset names differ
+machine = "Voron 2.4 350 0.4 nozzle"   # the slicer's printer preset for culm slice
+process = "0.20mm Standard @Voron"     # default: the printer preset's; prusa has none
 filament = "Generic ABS @System"       # for a slice that names none
-bed_type = "Textured PEI Plate"
+bed_type = "Textured PEI Plate"        # not for prusa
 
 [printers.troodon]
 backend = "rrf"             # RepRapFirmware 2 or 3 on a board in standalone mode
@@ -48,6 +49,8 @@ saved_presets = "~/Library/Application Support/BambuStudio/user"
 orca_app = "/Applications/OrcaSlicer.app/Contents"
 orca_profiles = "~/src/OrcaSlicer/resources/profiles"   # a source checkout at the app's version
 orca_saved_presets = "~/Library/Application Support/OrcaSlicer/user"
+prusa_app = "/Applications/PrusaSlicer.app/Contents"
+prusa_datadir = "~/Library/Application Support/PrusaSlicer"
 
 [watcher]
 data_dir = "~/.local/state/culm/watcher"        # event log and camera frames
@@ -82,7 +85,7 @@ from culm.backends import BACKENDS
 from culm.backends.bambu.printer import BambuPrinter
 from culm.backends.base import Limits
 from culm.errors import PrinterError
-from culm.presets import SLICERS, STUDIO, PresetChoice, SlicerSettings
+from culm.presets import BAMBU_SLICERS, STUDIO, PresetChoice, SlicerSettings
 from culm.text import SETTINGS_ENCODING
 from culm.watcher import Settings as WatcherSettings
 
@@ -111,6 +114,8 @@ _KEYS = {
         "orca_app",
         "orca_profiles",
         "orca_saved_presets",
+        "prusa_app",
+        "prusa_datadir",
     ),
     "watcher": ("data_dir", "photo", "ntfy_topic_file", "ntfy_server"),
 }
@@ -209,6 +214,8 @@ def _option(option: Option, value: object, where: str) -> object:
         if 0 < value <= _MOST:
             return value
         raise PrinterError(f"{where} must be from 1 to {_MOST}")
+    if option.choices and value not in option.choices:
+        raise PrinterError(f"{where} must be one of {', '.join(option.choices)}")
     if option.kind in (str, Path) and isinstance(value, str) and value:
         return Path(value) if option.kind is Path else value
     kinds = {bool: "true or false", int: "a whole number"}
@@ -273,6 +280,8 @@ def _slicer_settings(table: Mapping[str, str]) -> SlicerSettings:
             "orca_app",
             "orca_profiles",
             "orca_saved_presets",
+            "prusa_app",
+            "prusa_datadir",
         )
         if table.get(key)
     }
@@ -313,8 +322,9 @@ def parse_config(text: str, path: Path) -> Config:
     for key in _KEYS["slicer"]:
         if not isinstance(slicer.get(key, ""), str):
             raise PrinterError(f"{path}: slicer.{key} must be a string")
-    if slicer.get("bambu_slicer", STUDIO) not in SLICERS:
-        raise PrinterError(f"{path}: slicer.bambu_slicer must be one of {', '.join(SLICERS)}")
+    if slicer.get("bambu_slicer", STUDIO) not in BAMBU_SLICERS:
+        known = ", ".join(BAMBU_SLICERS)
+        raise PrinterError(f"{path}: slicer.bambu_slicer must be one of {known}")
     return Config(
         printers=printers,
         default_printer=default,
