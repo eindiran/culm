@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "culm"
-version = "0.2.0"
+version = "0.3.0"
 description = "Agentic controls for Klipper, Bambu Lab, RepRap and Prusa printers via MCP and CLI: slice, check, print, watch and notify."
 readme = "README.md"
 license = "MIT"
