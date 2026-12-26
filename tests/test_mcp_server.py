@@ -23,7 +23,7 @@ from culm.mcp_server import build
 from fakes import FakeSession, FakeTarget, toml_string
 
 FRAME = b"\xff\xd8 a camera frame"
-# The cap the server's docstring and its record name.
+# The cap that the server's docstring names.
 MOST_ONE_CALL_WAITS_S = 300.0
 
 

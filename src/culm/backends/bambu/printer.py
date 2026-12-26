@@ -140,10 +140,15 @@ class BambuLink(Link):
     def start(self, name: str, job: Job) -> Started:
         """
         Send the request that starts the uploaded file `name`, and say whether it began.
+        Sends nothing when the printer changed while the file went up.
         """
         session = self._session
         request = project_file_request(name, job.plate)
         subtask = str(request["subtask_name"])
+        # Takes in the reports that came during the upload.
+        session.wait(lambda: False, 0)
+        if problems := self.problems():
+            return Started(False, f"not sent: {problems[0]}", {}, subtask)
         reply = session.command("print", "project_file", **request)
         accepted = _accepted(reply)
         if accepted or reply is None:

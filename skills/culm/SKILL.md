@@ -22,8 +22,8 @@ printer and its `backend`, `bambu`, `klipper` or `rrf`.
    user; for `bambu`, they have to set it on the printer's screen. Never assume PLA or any
    other material.
 2. Run `slice_model` with a `filament` preset for that material, then `check_file` and
-   `snapshot`. For `klipper` without a `material` on record, and always for `rrf`,
-   pass what the user said as `loaded_filament` to `check_file` and `print_file`.
+   `snapshot`. For `klipper` without a `material` on record, and always for `rrf`, pass
+   what the user said as `loaded_filament` to `check_file` and `print_file`.
 3. Tell the user the model, print time, filament type and weight, the slot it prints from,
    nozzle and bed temperatures, build plate, any `warnings`, and what a custom preset
    changes. Ask whether that filament is loaded, whether the bed is clear, and whether to
@@ -40,8 +40,9 @@ printer and its `backend`, `bambu`, `klipper` or `rrf`.
    Take a `snapshot` a few minutes in, to see the first layers, and one when the job ends.
    Then report the final state, and that you saw the part only through the camera.
 6. When the user wants the first layer checked on a `klipper` or `rrf` printer, call
-   `pause_job` with `after_layer` 1 and the `job` right after `print_file`, again while `timed_out` is true.
-   Take a `snapshot` and show it to the user. Resume the job once they say the layer is good.
+   `pause_job` with `after_layer` 1 and the `job` right after `print_file`, again while
+   `timed_out` is true. Take a `snapshot` and show it to the user. Resume the job once they
+   say the layer is good.
 
 ## Slicing
 
@@ -72,6 +73,8 @@ printer and its `backend`, `bambu`, `klipper` or `rrf`.
 | The printer does not report the filament | Ask the user. `bambu`: they set it on the printer's screen. `klipper`, `rrf`: pass `loaded_filament` |
 | Incomplete presets, or a checksum mismatch | Slice again. Do not edit the sliced file |
 | A limit | Tell the user the job's time and weight, and the limit |
+| The model takes several plates, or parts are left out | Ask the user which parts to print together. `bambu`: each `plate` is a print with an approval of its own |
+| The print may have started | Call `printer_status` before anything else |
 | No storage | `bambu`: ask the user to insert a USB drive |
 | Signed commands wanted | `bambu`: ask the user to turn on Developer Mode |
 | `refused the login`, `refused the request (401)` | The access code or the API key is wrong or missing: see the steps for the user |

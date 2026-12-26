@@ -76,8 +76,8 @@ VENDORS = {
     },
 }
 
-# Stands in for OrcaSlicer. It writes G-code whose comments hold what it was given, and
-# fails as OrcaSlicer does for the model big.stl.
+# Stands in for OrcaSlicer. It writes G-code whose comments hold what it was given, fails as
+# OrcaSlicer does for the model big.stl, and needs two plates for many.stl.
 FAKE_ORCA = """
 import hashlib, json, sys, zipfile
 from pathlib import Path
@@ -108,6 +108,8 @@ lines = [
 ]
 gcode = "\\n".join(lines) + "\\n"
 (outdir / "plate_1.gcode").write_text(gcode)
+if args[-1].endswith("many.stl"):
+    (outdir / "plate_2.gcode").write_text(gcode)
 if "--export-3mf" in args:
     block = "; CONFIG_BLOCK_START\\n; filament_density = 1.25\\n" + gcode + "; CONFIG_BLOCK_END\\n"
     names = ("bed_temperature_too_high_than_filament", "not_generate_timelapse")
@@ -224,6 +226,22 @@ def test_a_failed_slice_reports_what_orcaslicer_printed(orca: OrcaSlicer, tmp_pa
     step.write_text("ISO-10303-21;", encoding="utf-8")
     with pytest.raises(PrinterError, match="an STL or 3MF model"):
         orca.slice(step, tmp_path / "part.gcode")
+
+
+def test_parts_beyond_the_first_plate_are_not_lost_unnoticed(
+    orca: OrcaSlicer, cube: Path, tmp_path: Path
+) -> None:
+    many = tmp_path / "many.stl"
+    many.write_bytes(cube.read_bytes())
+    with pytest.raises(PrinterError, match=r"takes 2 plates, and a \.gcode holds one"):
+        orca.slice(many, tmp_path / "many.gcode")
+    assert not (tmp_path / "many.gcode").exists()
+    choice = PresetChoice("Bambu One 0.4", filament="Generic PLA @System")
+    bambu = dataclasses.replace(orca, choice=choice, vendor="BBL", into_3mf=True)
+    one = bambu.slice(cube, tmp_path / "one.gcode.3mf")
+    two = bambu.slice(many, tmp_path / "two.gcode.3mf")
+    assert len(two.warnings) == len(one.warnings) + 1
+    assert two.warnings[0].startswith("the model takes 2 plates")
 
 
 def test_an_app_without_json_presets_names_the_config_key(orca: OrcaSlicer, cube: Path) -> None:

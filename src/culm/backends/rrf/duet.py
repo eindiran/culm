@@ -20,7 +20,7 @@ from urllib.parse import quote, urlencode
 
 from culm.backends.base import DEFAULT_TIMEOUT_S
 from culm.errors import PrinterError
-from culm.text import SETTINGS_ENCODING
+from culm.text import read_secret
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -47,15 +47,8 @@ def read_password(path: Path) -> str:
     """
     The board's password from `path`, without surrounding whitespace.
     """
-    try:
-        password = path.read_text(encoding=SETTINGS_ENCODING).strip()
-    except FileNotFoundError as e:
-        raise PrinterError(f"no password file at {path}") from e
-    except UnicodeError as e:
-        raise PrinterError(f"{path} is not UTF-8 text") from e
-    except OSError as e:
-        raise PrinterError(f"cannot read {path}: {e}") from e
-    if not password or not password.isprintable():
+    password = read_secret(path, "password")
+    if not password.isprintable():
         raise PrinterError(f"{path} does not hold a password")
     return password
 

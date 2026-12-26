@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from culm import cli
-from culm.backends.klipper.gcode import tools_of
+from culm.backends.gcode import tools_of
 from moonraker_fake import FakeMoonraker
 
 SETTINGS = "gcode_macro _MMU_SOFTWARE_VARS"

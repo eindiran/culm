@@ -64,7 +64,7 @@ PRESETS = {
 }
 
 # Stands in for Bambu Studio. It writes what it was given as the sliced file, and fails
-# for the model bad.stl.
+# for the model bad.stl. It needs two plates for many.stl.
 FAKE_STUDIO = """
 import json, os, stat, sys
 from pathlib import Path
@@ -80,6 +80,8 @@ else:
     presets = {kind: json.loads(path.read_text()) for kind, path in given.items()}
     sliced = {"args": args, **presets, "pipe": shares_stdin}
     (outdir / args[args.index("--export-3mf") + 1]).write_text(json.dumps(sliced))
+    for plate in range(1, 3 if args[-1].endswith("many.stl") else 2):
+        (outdir / f"plate_{plate}.gcode").write_text("G28")
 (outdir / "result.json").write_text(json.dumps(result))
 """
 
@@ -198,6 +200,17 @@ def test_slice_model_passes_merged_presets_and_the_build_plate(
     assert args[-1] == str(model.resolve())
 
 
+def test_a_model_that_takes_more_than_one_plate_gets_a_warning(
+    studio_app: Path, tmp_path: Path
+) -> None:
+    model = tmp_path / "many.stl"
+    model.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
+    slicer = settings_for(studio_app, machine="Printer 0.4")
+    plates, own = slicer.slice(model, tmp_path / "many.gcode.3mf").warnings
+    assert plates.startswith("the model takes 2 plates")
+    assert own == "thin walls"
+
+
 def test_bambu_studio_does_not_share_the_stdin_of_the_process_that_runs_it(
     studio_app: Path, tmp_path: Path
 ) -> None:
@@ -288,9 +301,30 @@ def test_a_custom_preset_that_cannot_be_used_is_refused(
     with pytest.raises(PrinterError, match=r"the process preset 'wide' is not for 'Printer 0\.4'"):
         resolve(process(str(wide)))
     broken = tmp_path / "broken.json"
-    broken.write_text("[1, 2", "utf-8")
-    with pytest.raises(PrinterError, match="cannot read the preset"):
-        resolve(process(str(broken)))
+    for content in (b"[1, 2", json.dumps({"inherits": "Standard"}).encode("utf-16")):
+        broken.write_bytes(content)
+        with pytest.raises(PrinterError, match="cannot read the preset"):
+            resolve(process(str(broken)))
+
+
+def test_a_filament_the_user_made_is_found_with_its_parent_in_the_base_directory(
+    studio_app: Path, saved: Path
+) -> None:
+    printers = {"compatible_printers": ["Printer 0.4"]}
+    made = {
+        "base/My PETG @base": {"inherits": "", "filament_type": ["PETG"], **printers},
+        "My PETG": {"inherits": "My PETG @base", **printers},
+    }
+    directory = next(saved.glob("*")) / "filament"
+    (directory / "base").mkdir(parents=True)
+    for name, preset in made.items():
+        text = json.dumps({"name": Path(name).name, **preset})
+        (directory / f"{name}.json").write_text(text, encoding="utf-8")
+    # Not UTF-8, as Windows PowerShell writes a file.
+    (directory / "other.json").write_bytes(json.dumps({"name": "other"}).encode("utf-16"))
+    slicer = settings_for(studio_app, machine="Printer 0.4", filament="My PETG")
+    assert slicer.presets("filament", "Printer 0.4").saved == {"My PETG", "My PETG @base"}
+    assert resolve(slicer).merged["filament"]["filament_type"] == ["PETG"]
 
 
 def test_a_slice_with_a_custom_preset_hands_bambu_studio_the_merged_file(

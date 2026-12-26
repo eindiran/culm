@@ -67,6 +67,18 @@ def test_approved_print_uploads_then_sends_project_file(
     assert fields["subtask_name"] == "cube"
 
 
+def test_a_printer_that_changed_while_the_file_went_up_is_sent_no_start(
+    sliced_file: Callable[..., Path], idle_h2s: PrinterState
+) -> None:
+    session = FakeSession(idle_h2s, {"result": "SUCCESS"}, reports=[{"gcode_state": "RUNNING"}])
+    target = FakeTarget(session)
+    result = cli.start(_args(sliced_file(), approved=True), target)  # ty: ignore[invalid-argument-type]
+    assert (result.code, result.document["started"], session.sent) == (1, False, [])
+    assert result.lines[-1] == (
+        "not started: not sent: the printer is not idle: its state is RUNNING"
+    )
+
+
 def test_a_start_without_a_reply_is_not_taken_for_another_clients_job(
     sliced_file: Callable[..., Path], idle_h2s: PrinterState
 ) -> None:
@@ -147,6 +159,28 @@ def test_watch_says_when_time_ran_out_or_nothing_was_running(idle_h2s: PrinterSt
     busy = _watch(FakeSession(idle_h2s, None), minutes=0)
     assert (busy.code, busy.document["timed_out"]) == (3, True)
     assert busy.lines == ["still RUNNING after 0 minutes"]
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_watch_asks_a_printer_that_has_gone_quiet(
+    idle_h2s: PrinterState, monkeypatch: pytest.MonkeyPatch, answers: bool
+) -> None:
+    idle_h2s.status["gcode_state"] = "RUNNING"
+
+    class Quiet(FakeSession):
+        def wait(self, _done: object, _timeout_s: float | None = None) -> bool:
+            return False
+
+        def refresh(self, _timeout_s: float | None = None) -> bool:
+            self.state.status["gcode_state"] = "FINISH"
+            return answers
+
+    monkeypatch.setattr(cli, "_QUIET_S", 0.01)
+    if answers:
+        assert _watch(Quiet(idle_h2s, None)).lines == ["the job ended in FINISH"]
+    else:
+        with pytest.raises(PrinterError, match="the printer stopped answering"):
+            _watch(Quiet(idle_h2s, None))
 
 
 def test_watch_waits_for_a_named_job_that_the_printer_has_not_begun(
