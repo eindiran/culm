@@ -19,7 +19,7 @@ api_key_file = "~/.config/culm/voron_api_key"   # for a machine Moonraker does n
 snapshot_url = "http://voron.example/webcam/?action=snapshot"
 snapshot_key_file = "~/.config/culm/voron_camera_key"   # for a camera that wants X-Api-Key
 model = "Voron 2.4 350"     # the printer model a sliced file has to name
-slicer = "orca"             # or "prusa", whose preset names differ
+slicer = "orca"             # or "studio" or "prusa", whose preset names differ
 machine = "Voron 2.4 350 0.4 nozzle"   # the slicer's printer preset for culm slice
 process = "0.20mm Standard @Voron"     # default: the printer preset's; prusa has none
 filament = "Generic ABS @System"       # for a slice that names none

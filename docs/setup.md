@@ -21,6 +21,7 @@
 | `printer.cfg` | The sections [Moonraker requires](https://moonraker.readthedocs.io/en/latest/installation/#klipper-configuration-requirements) |
 | Printer preset | `machine` in the printer's table, or `--machine`, such as `Voron 2.4 350 0.4 nozzle` |
 | Filament | [Happy Hare](https://github.com/moggieuk/Happy-Hare)'s gate map, or the active spool in [Spoolman](https://github.com/Donkie/Spoolman). Without them `--loaded-filament` names it |
+| Bambu Studio | Installed, to slice with it. `slicer = "studio"` in the printer's table, or `--slicer studio`, slices with it. Its presets for other makers' printers name no build plate, so set `bed_type` |
 | Camera | A webcam with a snapshot address in Moonraker, or the printer's `snapshot_url`. `snapshot_key_file` holds the key of a camera that wants one as `X-Api-Key` |
 
 ## `rrf`

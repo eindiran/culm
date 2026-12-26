@@ -15,6 +15,7 @@ from culm import apps, cli
 from culm.backends.klipper.printer import KlipperPrinter
 from culm.backends.rrf.printer import RrfPrinter
 from culm.errors import PrinterError
+from culm.orca import OrcaSlicer
 from culm.presets import PresetChoice, SlicerSettings
 from culm.prusa import PrusaSlicer
 from fakes import fake_program, toml_string
@@ -323,16 +324,15 @@ def test_the_configured_presets_count_only_for_the_configured_slicer(
         assert isinstance(own, PrusaSlicer)
         assert own.choice == PresetChoice(ONE, STANDARD)
         other = printer.make_slicer(settings, {"filament": PLA}, "orca")
+        assert isinstance(other, OrcaSlicer)
         assert (other.name, other.choice) == ("OrcaSlicer", PresetChoice(filament=PLA))
     with pytest.raises(PrinterError, match="no printer preset: pass --machine"):
         cli.run(["slice", str(model()), "--slicer=prusa", config("")])
 
 
-def test_the_slicer_of_a_printer_is_one_that_slices_for_it(
-    config: Callable[..., str], model: Callable[..., Path], tmp_path: Path
+def test_prusaslicer_does_not_slice_for_a_bambu_printer(
+    model: Callable[..., Path], tmp_path: Path
 ) -> None:
-    with pytest.raises(PrinterError, match=r"printers\.one\.slicer must be one of orca, prusa"):
-        cli.run(["presets", "machine", config('slicer = "studio"')])
     bambu = tmp_path / "bambu.toml"
     bambu.write_text('host = "printer.test"\n', encoding="utf-8")
     with pytest.raises(PrinterError, match="with Bambu Studio or OrcaSlicer"):

@@ -1,44 +1,26 @@
 """
-The slicer for a printer that takes G-code, whichever backend drives it.
+The slicers by the names that the config and --slicer give them.
 """
 
 from __future__ import annotations
 
-import dataclasses
 from typing import TYPE_CHECKING
 
-from culm.errors import PrinterError
 from culm.orca import OrcaSlicer
-from culm.presets import ORCA, PRUSA, PresetChoice
+from culm.presets import ORCA, PRUSA, STUDIO
 from culm.prusa import PrusaSlicer
+from culm.studio import StudioSlicer
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from culm.presets import PresetChoice, Slicer, SlicerSettings
 
-    from culm.presets import SlicerSettings
-
+# Those that write G-code for the firmware of any printer that takes it.
 GCODE_SLICERS = (ORCA, PRUSA)
+_SLICERS = {STUDIO: StudioSlicer, ORCA: OrcaSlicer, PRUSA: PrusaSlicer}
 
 
-def gcode_slicer(
-    settings: SlicerSettings,
-    configured: PresetChoice,
-    chosen: Mapping[str, str],
-    *,
-    own: str = ORCA,
-    app: str | None = None,
-) -> OrcaSlicer | PrusaSlicer:
+def gcode_slicer(name: str, settings: SlicerSettings, choice: PresetChoice) -> Slicer:
     """
-    The slicer `app`, or without one the printer's `own`, with the presets of `chosen` in
-    place of the `configured` ones.
-
-    The configured presets are those of `own`. Another slicer names its presets differently,
-    so for that one only `chosen` counts.
+    The slicer `name`, one of `culm.presets.SLICERS`, that slices into a `.gcode`.
     """
-    name = app or own
-    if name not in GCODE_SLICERS:
-        raise PrinterError("culm slices for this printer with OrcaSlicer or PrusaSlicer only")
-    choice = dataclasses.replace(configured if name == own else PresetChoice(), **chosen)
-    if name == PRUSA:
-        return PrusaSlicer.installed(settings, choice)
-    return OrcaSlicer.installed(settings, choice)
+    return _SLICERS[name].installed(settings, choice)

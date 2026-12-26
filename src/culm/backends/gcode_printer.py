@@ -8,6 +8,7 @@ printer and reads its files.
 
 from __future__ import annotations
 
+import dataclasses
 import time
 from abc import abstractmethod
 from dataclasses import dataclass
@@ -24,25 +25,30 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from culm.backends.base import Job
-    from culm.orca import OrcaSlicer
-    from culm.presets import SlicerSettings
-    from culm.prusa import PrusaSlicer
+    from culm.presets import Slicer, SlicerSettings
 
-# The options of each backend's printers that `GcodePrinter` has a field for.
-GCODE_OPTIONS = (
-    Option("model", str, "the printer model a sliced file has to name"),
-    Option("slicer", str, "what culm slice slices with (default: orca)", GCODE_SLICERS),
-    Option("machine", str, "the slicer's printer preset that culm slice uses"),
-    Option(
-        "process",
-        str,
-        "the slicer's process preset (default: the printer preset's; prusa has none)",
-    ),
-    Option("filament", str, "the slicer's filament preset for a slice that names none"),
-    Option("bed_type", str, "build plate for a slice with orca, such as Textured PEI Plate"),
-)
 # The most commands that a warning names.
 _MOST_NAMED = 5
+
+
+def gcode_options(slicers: tuple[str, ...] = GCODE_SLICERS) -> tuple[Option, ...]:
+    """
+    The options of a backend's printers that `GcodePrinter` has a field for, where `slicers`
+    slice for them.
+    """
+    known = ", ".join(slicers)
+    return (
+        Option("model", str, "the printer model a sliced file has to name"),
+        Option("slicer", str, f"what culm slice slices with: {known} (default: orca)", slicers),
+        Option("machine", str, "the slicer's printer preset that culm slice uses"),
+        Option(
+            "process",
+            str,
+            "the slicer's process preset (default: the printer preset's; prusa has none)",
+        ),
+        Option("filament", str, "the slicer's filament preset for a slice that names none"),
+        Option("bed_type", str, "build plate, such as Textured PEI Plate; not for prusa"),
+    )
 
 
 def named_commands(commands: Sequence[str]) -> str:
@@ -104,6 +110,10 @@ class GcodePrinter(Printer):
     """
 
     sliced_suffix: ClassVar[str] = SUFFIX
+    slicers: ClassVar[tuple[str, ...]] = GCODE_SLICERS
+    """
+    The slicers that slice for this backend's printers, of `culm.presets.SLICERS`.
+    """
 
     model: str | None = None
     slicer: str = ORCA
@@ -114,12 +124,20 @@ class GcodePrinter(Printer):
 
     def make_slicer(
         self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
-    ) -> OrcaSlicer | PrusaSlicer:
+    ) -> Slicer:
         """
-        OrcaSlicer or PrusaSlicer with this printer's presets, or those of `chosen`.
+        One of `slicers`, with the presets of `chosen` in place of this printer's own.
+
+        The configured presets are those of the configured slicer. Another one names its
+        presets differently, so for that one only `chosen` counts.
         """
+        name = app or self.slicer
+        if name not in self.slicers:
+            known = ", ".join(self.slicers)
+            raise PrinterError(f"the slicer for a {self.backend} printer must be one of {known}")
         own = PresetChoice(self.machine, self.process, self.filament, self.bed_type)
-        return gcode_slicer(settings, own, chosen, own=self.slicer, app=app)
+        choice = dataclasses.replace(own if name == self.slicer else PresetChoice(), **chosen)
+        return gcode_slicer(name, settings, choice)
 
     def read_job(self, path: Path, plate: int = 1) -> GcodeJob:
         """

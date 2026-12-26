@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
-from culm import apps
 from culm.backends.bambu.camera import Camera, stream_of
 from culm.backends.bambu.connection import (
     DEFAULT_ACCESS_CODE_FILE,
@@ -32,7 +31,6 @@ from culm.backends.bambu.job import (
     slice_problems,
 )
 from culm.backends.bambu.session import PrinterSession
-from culm.backends.bambu.slicer import SLICED_SUFFIX, VENDOR, StudioSlicer
 from culm.backends.bambu.status import IDLE_STATES, as_document, filaments_of, status_of
 from culm.backends.bambu.storage import Storage
 from culm.backends.base import (
@@ -50,12 +48,16 @@ from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, contradiction
 from culm.orca import OrcaSlicer
 from culm.presets import BAMBU_SLICERS, ORCA
+from culm.studio import StudioSlicer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from culm.backends.bambu.session import PrinterState
     from culm.presets import SlicerSettings
+
+# The vendor directory of the presets for Bambu printers, in Bambu Studio and OrcaSlicer.
+_VENDOR = "BBL"
 
 
 def _accepted(reply: Mapping[str, object] | None) -> bool:
@@ -208,7 +210,7 @@ class BambuPrinter(Printer):
     """
 
     backend: ClassVar[str] = "bambu"
-    sliced_suffix: ClassVar[str] = SLICED_SUFFIX
+    sliced_suffix: ClassVar[str] = ".gcode.3mf"
     options: ClassVar[tuple[Option, ...]] = (
         Option("access_code_file", Path, "file that holds the printer's LAN access code"),
         Option("ca_file", Path, "CA certificates that sign the printer's certificate"),
@@ -227,14 +229,8 @@ class BambuPrinter(Printer):
         if app not in (None, *BAMBU_SLICERS):
             raise PrinterError("culm slices for a Bambu printer with Bambu Studio or OrcaSlicer")
         if (app or settings.bambu_slicer) == ORCA:
-            return OrcaSlicer.installed(settings, choice, vendor=VENDOR, into_3mf=True)
-        layout, directory = apps.studio(), settings.studio_app.expanduser()
-        return StudioSlicer(
-            directory / layout.executable,
-            directory / layout.resources / "profiles",
-            settings.saved_presets,
-            choice,
-        )
+            return OrcaSlicer.installed(settings, choice, vendor=_VENDOR, into_3mf=True)
+        return StudioSlicer.installed(settings, choice, vendor=_VENDOR, into_3mf=True)
 
     def _access_code(self) -> str:
         return read_access_code(self.access_code_file.expanduser())

@@ -9,12 +9,20 @@ The goal is to provide agentic control over printers in your homelab, with both 
 
 Backends:
 
-| Backend | Printer | Slicer |
-| --- | --- | --- |
-| `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) or [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
-| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
-| `rrf` | [RepRapFirmware](https://github.com/Duet3D/RepRapFirmware) 2 or 3 on a Duet or similar board in standalone mode | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
-| `prusalink` | [Prusa](https://www.prusa3d.com) CORE One, MK4, XL or MINI with [PrusaLink](https://help.prusa3d.com/article/prusa-connect-and-prusalink-explained_302608) on | [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) or [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
+| Backend | Printer |
+| --- | --- |
+| `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) |
+| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) |
+| `rrf` | [RepRapFirmware](https://github.com/Duet3D/RepRapFirmware) 2 or 3 on a Duet or similar board in standalone mode |
+| `prusalink` | [Prusa](https://www.prusa3d.com) CORE One, MK4, XL or MINI with [PrusaLink](https://help.prusa3d.com/article/prusa-connect-and-prusalink-explained_302608) on |
+
+Slicers:
+
+| Slicer | Slices for | Default for | Models |
+| --- | --- | --- | --- |
+| [Bambu Studio](https://github.com/bambulab/BambuStudio) | `bambu`, `klipper` | `bambu` | STL, 3MF |
+| [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | `bambu`, `klipper`, `rrf`, `prusalink` | `klipper`, `rrf`, `prusalink` | STL, 3MF |
+| [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) | `klipper`, `rrf`, `prusalink` | | STL, 3MF, STEP |
 
 ## Install
 

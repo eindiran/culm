@@ -37,8 +37,8 @@ ask the user. Never assume PLA or any other material.
 
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
 user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
-printer, or with OrcaSlicer where the user chose it, and a .gcode with OrcaSlicer or
-PrusaSlicer for any other printer.
+printer, or with OrcaSlicer where the user chose it, and a .gcode for any other printer
+with OrcaSlicer, or with PrusaSlicer or, for Klipper, Bambu Studio where the user chose it.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament, its
 nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
@@ -87,7 +87,8 @@ Slicer = Annotated[
     Literal["studio", "orca", "prusa"] | None,
     Field(
         description="Bambu Studio, OrcaSlicer or PrusaSlicer, when the user asked for one "
-        "(default: the config's). A Bambu printer takes studio or orca, any other orca or prusa."
+        "(default: the config's). A Bambu printer takes studio or orca, a Klipper "
+        "printer any of them, and any other printer orca or prusa."
     ),
 ]
 LoadedFilament = Annotated[

@@ -40,9 +40,9 @@ from culm.backends.base import (
 )
 from culm.backends.gcode import GcodeJob, words_of
 from culm.backends.gcode_printer import (
-    GCODE_OPTIONS,
     GcodePrinter,
     PollingLink,
+    gcode_options,
     named_commands,
 )
 from culm.backends.rrf.duet import DEFAULT_PORT, Duet, read_password
@@ -408,7 +408,7 @@ class RrfPrinter(GcodePrinter):
     options: ClassVar[tuple[Option, ...]] = (
         Option("port", int, f"the board's HTTP port (default: {DEFAULT_PORT})"),
         Option("password_file", Path, "file that holds the password M551 sets in config.g"),
-        *GCODE_OPTIONS,
+        *gcode_options(),
     )
 
     port: int = DEFAULT_PORT
