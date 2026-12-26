@@ -9,7 +9,7 @@ description = "Agentic controls for Klipper, Bambu Lab and RepRap printers via M
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-keywords = ["3d-printing", "bambu-lab", "klipper", "moonraker", "reprapfirmware", "mcp"]
+keywords = ["3d-printing", "bambu-lab", "klipper", "moonraker", "reprapfirmware", "prusalink", "mcp"]
 classifiers = [
     "Environment :: Console",
     "Operating System :: MacOS",

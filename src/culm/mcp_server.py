@@ -27,8 +27,9 @@ from culm.errors import PrinterError
 _WAIT_MAX_S = 300.0
 _INSTRUCTIONS = """\
 Drives one 3D printer on the LAN with the commands of the culm CLI: a Bambu Lab printer,
-a Klipper printer behind Moonraker, or a RepRapFirmware printer (rrf). printer_status names
-the backend. File arguments are absolute paths on the machine this server runs on.
+a Klipper printer behind Moonraker, a RepRapFirmware printer (rrf), or a Prusa printer
+(prusalink). printer_status names the backend. File arguments are absolute paths on the
+machine this server runs on.
 
 Before slicing, find out which filament is loaded. filaments of printer_status lists what
 the printer, Happy Hare or Spoolman has on record. When it is empty or the material is null,
@@ -37,7 +38,7 @@ ask the user. Never assume PLA or any other material.
 To print a model: get a sliced file, check_file, snapshot to see the bed, then ask the
 user. slice_model makes the sliced file: a .gcode.3mf with Bambu Studio for a Bambu
 printer, or with OrcaSlicer where the user chose it, and a .gcode with OrcaSlicer or
-PrusaSlicer for a Klipper or RepRapFirmware printer.
+PrusaSlicer for any other printer.
 print_file starts nothing unless user_approved is true. Set it only after the user said
 yes to this print in this session, having been told the print time, the filament, its
 nozzle and bed temperatures, the build plate and any warnings, and asked whether the bed is
@@ -305,9 +306,9 @@ class _Tools:
         `changes`, each change of state, stage, layer and error seen meanwhile with its time.
         `ok` is true only when the job ended as finished. While `timed_out` is true the job is
         not over: call again. With `job`, an idle printer whose job has another name has not
-        begun yet and counts as not over. An `rrf` printer can forget a job that has ended: when
-        the job had begun and the result has `state` idle and no `job`, stop calling and ask the
-        user how the print ended.
+        begun yet and counts as not over. An `rrf` or `prusalink` printer can forget the name of
+        a job that has ended: when the job had begun and the result has an ended or idle `state`
+        and no `job`, stop calling. On `state` idle, ask the user how the print ended.
         """
         named = [f"--job={job}"] if job else []
         return self.run("watch", f"--minutes={timeout_s / 60}", *named)

@@ -51,7 +51,7 @@ HOST_VARIABLE = "CULM_HOST"
 PRINTER_VARIABLE = "CULM_PRINTER"
 _DESCRIPTION = """\
 Drive a 3D printer on the LAN, a Bambu Lab printer, a Klipper printer behind Moonraker or
-a RepRapFirmware printer: check a sliced file against the printer, start and follow the
+a RepRapFirmware or a Prusa printer: check a sliced file against the printer, start and follow the
 print, and look at the bed through the camera. It also slices the model, with Bambu Studio,
 OrcaSlicer or PrusaSlicer.
 """
@@ -729,7 +729,8 @@ def _add_printer_arguments(parser: argparse.ArgumentParser) -> None:
         required=True,
         choices=sorted(BACKENDS),
         help="what the printer runs: bambu for a Bambu Lab printer in LAN Only mode, "
-        "klipper for Klipper behind Moonraker, rrf for RepRapFirmware on a Duet or similar board",
+        "klipper for Klipper behind Moonraker, rrf for RepRapFirmware on a Duet or similar board, "
+        "prusalink for a Prusa printer with PrusaLink, such as a CORE One",
     )
     parser.add_argument(
         "--default", action="store_true", help="make this the printer a command acts on"

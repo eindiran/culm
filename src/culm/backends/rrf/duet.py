@@ -10,7 +10,6 @@ on, so a request that gets a 401 logs in again.
 from __future__ import annotations
 
 import contextlib
-import http.client
 import json
 import time
 import zlib
@@ -19,11 +18,12 @@ from typing import TYPE_CHECKING, Self
 from urllib.parse import quote, urlencode
 
 from culm.backends.base import DEFAULT_TIMEOUT_S
+from culm.backends.board import Board, chunks_of
 from culm.errors import PrinterError
 from culm.text import read_secret
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Mapping
     from pathlib import Path
     from types import TracebackType
 
@@ -32,8 +32,6 @@ DEFAULT_PORT = 80
 _NO_PASSWORD = "reprap"
 # Time allowed for the board to store an uploaded file on its SD card.
 UPLOAD_TIMEOUT_S = 600.0
-_CHUNK_BYTES = 1 << 16
-_MOST_BYTES = 8 << 20
 _SESSION_HEADER = "X-Session-Key"
 # A board that is short of memory answers 503 before it acts on the request.
 _BUSY_TRIES = 4
@@ -69,9 +67,7 @@ class Duet:
         """
         `timeout_s` bounds each request. Nothing is sent before `connect`.
         """
-        self.host = host
-        self.port = port
-        self.timeout_s = timeout_s
+        self._board = Board(host, port, timeout_s)
         self._password = password
         self._session_key: int | None = None
 
@@ -92,7 +88,7 @@ class Duet:
         """
         The board's address for a message.
         """
-        return f"{self.host}:{self.port}"
+        return self._board.where
 
     def connect(self) -> None:
         """
@@ -178,13 +174,13 @@ class Duet:
         try:
             size = local.stat().st_size
             crc = 0
-            for chunk in _chunks(local):
+            for chunk in chunks_of(local):
                 crc = zlib.crc32(chunk, crc)
         except OSError as e:
             raise PrinterError(f"cannot read {local}: {e}") from e
         query = {"name": target, "crc32": f"{crc:08x}"}
         status, body = self._send(
-            "POST", "/rr_upload", query, upload=(local, size), timeout_s=UPLOAD_TIMEOUT_S
+            "POST", "/rr_upload", query, upload=local, timeout_s=UPLOAD_TIMEOUT_S
         )
         if self._document("/rr_upload", status, body).get("err") != 0:
             raise PrinterError(
@@ -215,39 +211,17 @@ class Duet:
         path: str,
         query: Mapping[str, str] | None = None,
         *,
-        upload: tuple[Path, int] | None = None,
+        upload: Path | None = None,
         timeout_s: float = 0.0,
     ) -> tuple[int, bytes]:
         """
         The status and the body that answer one request. No message has the query, which
         holds the password at the login.
         """
-        allowed_s = max(self.timeout_s, timeout_s)
         # The board decodes %20 and not every version a plus sign.
         target = f"{path}?{urlencode(query, quote_via=quote)}" if query else path
-        connection = http.client.HTTPConnection(self.host, self.port, timeout=allowed_s)
-        try:
-            connection.putrequest(method, target)
-            if self._session_key is not None:
-                connection.putheader(_SESSION_HEADER, str(self._session_key))
-            if upload:
-                connection.putheader("Content-Type", "application/octet-stream")
-                connection.putheader("Content-Length", str(upload[1]))
-            connection.endheaders()
-            if upload:
-                for chunk in _chunks(upload[0]):
-                    connection.send(chunk)
-            response = connection.getresponse()
-            return response.status, response.read(_MOST_BYTES)
-        except TimeoutError as e:
-            raise PrinterError(f"{self.where} did not answer {path} within {allowed_s:g} s") from e
-        except (OSError, http.client.HTTPException, UnicodeError) as e:
-            raise PrinterError(
-                f"cannot reach the printer at {self.where}: {e}. Is it on, and is this still "
-                "its address?"
-            ) from e
-        finally:
-            connection.close()
+        key = {} if self._session_key is None else {_SESSION_HEADER: str(self._session_key)}
+        return self._board.send(method, target, headers=key, file=upload, timeout_s=timeout_s)
 
     def _document(self, path: str, status: int, body: bytes) -> dict[str, object]:
         if status != HTTPStatus.OK:
@@ -259,9 +233,3 @@ class Duet:
         if not isinstance(document, dict):
             raise PrinterError(f"{self.where} did not answer {path} as RepRapFirmware does")
         return document
-
-
-def _chunks(path: Path) -> Iterator[bytes]:
-    with path.open("rb") as source:
-        while chunk := source.read(_CHUNK_BYTES):
-            yield chunk

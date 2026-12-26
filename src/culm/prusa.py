@@ -1,6 +1,6 @@
 """
-Slicing with PrusaSlicer's command line into a `.gcode`, for a Klipper or a RepRapFirmware
-printer.
+Slicing with PrusaSlicer's command line into a `.gcode`, for a printer that
+takes G-code.
 
 PrusaSlicer finds presets by name in its data directory: those of the printers its setup
 wizard added, and the ones the user saved. It lists them as JSON. It also accepts the name of

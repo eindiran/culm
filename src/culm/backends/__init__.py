@@ -11,11 +11,13 @@ from typing import TYPE_CHECKING
 
 from culm.backends.bambu.printer import BambuPrinter
 from culm.backends.klipper.printer import KlipperPrinter
+from culm.backends.prusalink.printer import PrusaLinkPrinter
 from culm.backends.rrf.printer import RrfPrinter
 
 if TYPE_CHECKING:
     from culm.backends.base import Printer
 
 BACKENDS: dict[str, type[Printer]] = {
-    backend.backend: backend for backend in (BambuPrinter, KlipperPrinter, RrfPrinter)
+    backend.backend: backend
+    for backend in (BambuPrinter, KlipperPrinter, RrfPrinter, PrusaLinkPrinter)
 }

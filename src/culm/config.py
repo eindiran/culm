@@ -34,6 +34,14 @@ model = "Troodon 2.0 - RRF"            # this and the presets as for klipper
 machine = "Troodon 2.0 RRF 0.4 nozzle"
 bed_type = "Textured PEI Plate"        # the Troodon preset names no default
 
+[printers.core]
+backend = "prusalink"       # a Prusa CORE One, MK4, XL or MINI
+host = "core.example"
+password_file = "~/.config/culm/core_password"   # the password of PrusaLink
+slicer = "prusa"                       # this and the presets as for klipper
+machine = "Prusa CORE One HF0.4 nozzle"
+process = "0.20mm BALANCED @COREONE HF0.4"
+
 [limits]                    # no limit applies until a key is set
 max_print_minutes = 360
 max_filament_grams = 300
