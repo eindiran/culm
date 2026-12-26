@@ -5,11 +5,11 @@ build-backend = "hatchling.build"
 [project]
 name = "culm"
 version = "0.2.0"
-description = "Agentic controls for Klipper, Bambu Lab and RepRap printers via MCP and CLI: slice, check, print, watch and notify."
+description = "Agentic controls for Klipper, Bambu Lab, RepRap and Prusa printers via MCP and CLI: slice, check, print, watch and notify."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-keywords = ["3d-printing", "bambu-lab", "klipper", "moonraker", "reprapfirmware", "prusalink", "mcp"]
+keywords = ["3d-printing", "bambu-lab", "klipper", "moonraker", "reprapfirmware", "prusalink", "prusa", "mcp", "cli", "3d-printer"]
 classifiers = [
     "Environment :: Console",
     "Operating System :: MacOS",
