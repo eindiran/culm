@@ -46,7 +46,15 @@ from culm.backends.klipper.filament import (
     in_use,
     spool_of,
 )
-from culm.backends.klipper.gcode import SUFFIX, GcodeJob, layer_end, read_gcode, tools_of, words_of
+from culm.backends.klipper.gcode import (
+    SUFFIX,
+    GcodeJob,
+    gcode_problems,
+    layer_end,
+    read_gcode,
+    tools_of,
+    words_of,
+)
 from culm.backends.klipper.moonraker import (
     DEFAULT_PORT,
     Moonraker,
@@ -56,13 +64,15 @@ from culm.backends.klipper.moonraker import (
 )
 from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, check, contradiction
-from culm.orca import OrcaSlicer
 from culm.presets import ORCA, PresetChoice
+from culm.slicers import GCODE_SLICERS, gcode_slicer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from culm.orca import OrcaSlicer
     from culm.presets import SlicerSettings
+    from culm.prusa import PrusaSlicer
 
 # The printer objects whose status is asked for:
 # https://moonraker.readthedocs.io/en/latest/printer_objects/
@@ -650,10 +660,15 @@ class KlipperPrinter(Printer):
             "file that holds the key the camera at snapshot_url takes in an X-Api-Key header",
         ),
         Option("model", str, "the printer model a sliced file has to name"),
-        Option("machine", str, "OrcaSlicer printer preset that culm slice uses"),
-        Option("process", str, "OrcaSlicer process preset (default: the printer preset's)"),
-        Option("filament", str, "OrcaSlicer filament preset for a slice that names none"),
-        Option("bed_type", str, "build plate for a slice, such as Textured PEI Plate"),
+        Option("slicer", str, "what culm slice slices with (default: orca)", GCODE_SLICERS),
+        Option("machine", str, "the slicer's printer preset that culm slice uses"),
+        Option(
+            "process",
+            str,
+            "the slicer's process preset (default: the printer preset's; prusa has none)",
+        ),
+        Option("filament", str, "the slicer's filament preset for a slice that names none"),
+        Option("bed_type", str, "build plate for a slice with orca, such as Textured PEI Plate"),
     )
 
     port: int = DEFAULT_PORT
@@ -662,21 +677,20 @@ class KlipperPrinter(Printer):
     snapshot_url: str | None = None
     snapshot_key_file: Path | None = None
     model: str | None = None
+    slicer: str = ORCA
     machine: str | None = None
     process: str | None = None
     filament: str | None = None
     bed_type: str | None = None
 
-    def slicer(
+    def make_slicer(
         self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
-    ) -> OrcaSlicer:
+    ) -> OrcaSlicer | PrusaSlicer:
         """
-        OrcaSlicer with this printer's presets, or those of `chosen`.
+        OrcaSlicer or PrusaSlicer with this printer's presets, or those of `chosen`.
         """
-        if app not in (None, ORCA):
-            raise PrinterError("culm slices for a Klipper printer with OrcaSlicer only")
         own = PresetChoice(self.machine, self.process, self.filament, self.bed_type)
-        return OrcaSlicer.installed(settings, dataclasses.replace(own, **chosen))
+        return gcode_slicer(settings, own, chosen, own=self.slicer, app=app)
 
     def api(self) -> Moonraker:
         """
@@ -750,15 +764,7 @@ class KlipperPrinter(Printer):
         """
         Reasons the G-code is not a sound slice: no print time, or a cold bed.
         """
-        problems = []
-        if job.print_seconds is None:
-            problems.append("the G-code states no print time: the slicer got incomplete presets")
-        if isinstance(job, GcodeJob) and job.bed_temperature == 0:
-            problems.append(
-                "the G-code heats the bed to 0: the filament preset has no temperature "
-                f"for the build plate {job.bed_type}"
-            )
-        return problems
+        return gcode_problems(job)
 
     def job_problems(self, job: Job, link: Link, limits: Limits) -> list[str]:
         """

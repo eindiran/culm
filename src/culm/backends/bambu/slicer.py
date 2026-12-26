@@ -18,9 +18,11 @@ from culm.presets import (
     KINDS,
     SLICE_TIMEOUT_S,
     Library,
+    ListedPresets,
     PresetChoice,
     SliceReport,
     check_paths,
+    list_presets,
     move_sliced,
     resolve,
     run_slicer,
@@ -62,6 +64,12 @@ class StudioSlicer:
         The presets this Bambu Studio ships for Bambu printers and the ones saved in it.
         """
         return Library(NAME, (self.profiles / VENDOR,), self.saved_presets)
+
+    def presets(self, kind: str, machine: str | None = None) -> ListedPresets:
+        """
+        The presets of `kind`, or with `machine` those for that printer preset.
+        """
+        return list_presets(self.library, kind, machine)
 
     def slice(self, model: Path, output: Path, timeout_s: float = SLICE_TIMEOUT_S) -> SliceReport:
         """

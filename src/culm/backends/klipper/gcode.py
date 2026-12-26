@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
     from pathlib import Path
 
+    from culm.backends.base import Job
+
 SUFFIX = ".gcode"
 # How much is read from each end of the file. The slicers write their summary and their
 # settings within the first or the last few thousand lines.
@@ -224,3 +226,18 @@ def read_gcode(path: Path) -> GcodeJob:
         bed_temperature=bed_temperature(assigned),
         path=path,
     )
+
+
+def gcode_problems(job: Job) -> list[str]:
+    """
+    Reasons the G-code is not a sound slice: no print time, or a cold bed.
+    """
+    problems = []
+    if job.print_seconds is None:
+        problems.append("the G-code states no print time: the slicer got incomplete presets")
+    if job.bed_temperature == 0:
+        plate = f" for the build plate {job.bed_type}" if job.bed_type else ""
+        problems.append(
+            f"the G-code heats the bed to 0: the filament preset has no temperature{plate}"
+        )
+    return problems

@@ -233,7 +233,8 @@ def test_an_app_without_json_presets_names_the_config_key(orca: OrcaSlicer, cube
     (own / "blacklist.json").write_text("{}", encoding="utf-8")
     printer = KlipperPrinter("voron", "printer.test", machine="Acme One 0.4")
     # No orca_profiles: the presets are those of the app.
-    packed = printer.slicer(SlicerSettings(orca_app=app), {})
+    packed = printer.make_slicer(SlicerSettings(orca_app=app), {})
+    assert isinstance(packed, OrcaSlicer)
     assert packed.profiles == own
     with pytest.raises(PrinterError, match=r"set slicer\.orca_profiles"):
         packed.slice(cube, cube.with_suffix(".gcode"))
@@ -392,5 +393,5 @@ def test_presets_of_orcaslicer_for_a_bambu_printer_are_bambus_and_the_shared_one
 def test_bambu_studio_does_not_slice_for_a_klipper_printer(
     orca: OrcaSlicer, cube: Path, tmp_path: Path
 ) -> None:
-    with pytest.raises(PrinterError, match="with OrcaSlicer only"):
+    with pytest.raises(PrinterError, match="with OrcaSlicer or PrusaSlicer only"):
         cli.run(["slice", str(cube), "--slicer=studio", _config(orca, tmp_path)])

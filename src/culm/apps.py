@@ -1,12 +1,13 @@
 """
-Where Bambu Studio and OrcaSlicer are installed, by platform.
+Where Bambu Studio, OrcaSlicer and PrusaSlicer are installed, by platform.
 
-A layout is known for macOS and for Windows. Any other platform gets the macOS layout, so
-`culm slice` finds no slicer there.
+A layout is known for macOS and for Windows, and on Linux for PrusaSlicer. Any other
+platform gets the macOS layout, so `culm slice` finds no slicer there.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 from dataclasses import dataclass
@@ -38,7 +39,8 @@ class Layout:
     """
     saved_presets: Path
     """
-    Directory of the presets the user saved in the slicer, in one directory per account.
+    Directory of the presets the user saved in the slicer, in one directory per account. For
+    PrusaSlicer it is the data directory, which holds its settings too.
     """
 
 
@@ -73,3 +75,17 @@ def orca(platform: str = sys.platform, environ: Mapping[str, str] = os.environ) 
     Where `platform` puts OrcaSlicer, with the Windows directories that `environ` names.
     """
     return _layout("OrcaSlicer", "OrcaSlicer", "orca-slicer.exe", platform, environ)
+
+
+def prusa(platform: str = sys.platform, environ: Mapping[str, str] = os.environ) -> Layout:
+    """
+    Where `platform` puts PrusaSlicer, with the Windows directories that `environ` names. On
+    Linux that is where a distribution's package puts it.
+    """
+    if platform == "linux":
+        datadir = Path("~/.config/PrusaSlicer")
+        return Layout(Path("/usr"), "bin/prusa-slicer", "share/PrusaSlicer", datadir)
+    # The other binary on Windows prints nothing to its caller.
+    binary = "prusa-slicer-console.exe"
+    layout = _layout("PrusaSlicer", "Prusa3D/PrusaSlicer", binary, platform, environ)
+    return dataclasses.replace(layout, saved_presets=layout.saved_presets.parent)

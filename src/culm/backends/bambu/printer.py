@@ -49,7 +49,7 @@ from culm.backends.base import (
 from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, contradiction
 from culm.orca import OrcaSlicer
-from culm.presets import ORCA
+from culm.presets import BAMBU_SLICERS, ORCA
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -211,7 +211,7 @@ class BambuPrinter(Printer):
     access_code_file: Path = DEFAULT_ACCESS_CODE_FILE
     ca_file: Path = DEFAULT_CA_FILE
 
-    def slicer(
+    def make_slicer(
         self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
     ) -> StudioSlicer | OrcaSlicer:
         """
@@ -219,6 +219,8 @@ class BambuPrinter(Printer):
         `chosen`. Both have the presets for Bambu printers under the same names.
         """
         choice = dataclasses.replace(settings.choice, **chosen)
+        if app not in (None, *BAMBU_SLICERS):
+            raise PrinterError("culm slices for a Bambu printer with Bambu Studio or OrcaSlicer")
         if (app or settings.bambu_slicer) == ORCA:
             return OrcaSlicer.installed(settings, choice, vendor=VENDOR, into_3mf=True)
         layout, directory = apps.studio(), settings.studio_app.expanduser()

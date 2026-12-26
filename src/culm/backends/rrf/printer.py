@@ -35,17 +35,19 @@ from culm.backends.base import (
     number,
     whole,
 )
-from culm.backends.klipper.gcode import SUFFIX, GcodeJob, read_gcode, words_of
+from culm.backends.klipper.gcode import SUFFIX, GcodeJob, gcode_problems, read_gcode, words_of
 from culm.backends.rrf.duet import DEFAULT_PORT, Duet, read_password
 from culm.backends.rrf.legacy import LegacyModel
 from culm.errors import PrinterError
-from culm.orca import OrcaSlicer
 from culm.presets import ORCA, PresetChoice
+from culm.slicers import GCODE_SLICERS, gcode_slicer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
+    from culm.orca import OrcaSlicer
     from culm.presets import SlicerSettings
+    from culm.prusa import PrusaSlicer
 
 # Where RepRapFirmware keeps the files of jobs.
 _ROOT = "0:/gcodes"
@@ -455,30 +457,34 @@ class RrfPrinter(Printer):
         Option("port", int, f"the board's HTTP port (default: {DEFAULT_PORT})"),
         Option("password_file", Path, "file that holds the password M551 sets in config.g"),
         Option("model", str, "the printer model a sliced file has to name"),
-        Option("machine", str, "OrcaSlicer printer preset that culm slice uses"),
-        Option("process", str, "OrcaSlicer process preset (default: the printer preset's)"),
-        Option("filament", str, "OrcaSlicer filament preset for a slice that names none"),
-        Option("bed_type", str, "build plate for a slice, such as Textured PEI Plate"),
+        Option("slicer", str, "what culm slice slices with (default: orca)", GCODE_SLICERS),
+        Option("machine", str, "the slicer's printer preset that culm slice uses"),
+        Option(
+            "process",
+            str,
+            "the slicer's process preset (default: the printer preset's; prusa has none)",
+        ),
+        Option("filament", str, "the slicer's filament preset for a slice that names none"),
+        Option("bed_type", str, "build plate for a slice with orca, such as Textured PEI Plate"),
     )
 
     port: int = DEFAULT_PORT
     password_file: Path | None = None
     model: str | None = None
+    slicer: str = ORCA
     machine: str | None = None
     process: str | None = None
     filament: str | None = None
     bed_type: str | None = None
 
-    def slicer(
+    def make_slicer(
         self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
-    ) -> OrcaSlicer:
+    ) -> OrcaSlicer | PrusaSlicer:
         """
-        OrcaSlicer with this printer's presets, or those of `chosen`.
+        OrcaSlicer or PrusaSlicer with this printer's presets, or those of `chosen`.
         """
-        if app not in (None, ORCA):
-            raise PrinterError("culm slices for a RepRapFirmware printer with OrcaSlicer only")
         own = PresetChoice(self.machine, self.process, self.filament, self.bed_type)
-        return OrcaSlicer.installed(settings, dataclasses.replace(own, **chosen))
+        return gcode_slicer(settings, own, chosen, own=self.slicer, app=app)
 
     def api(self) -> Duet:
         """
@@ -555,15 +561,7 @@ class RrfPrinter(Printer):
         """
         Reasons the G-code is not a sound slice: no print time, or a cold bed.
         """
-        problems = []
-        if job.print_seconds is None:
-            problems.append("the G-code states no print time: the slicer got incomplete presets")
-        if job.bed_temperature == 0:
-            problems.append(
-                "the G-code heats the bed to 0: the filament preset has no temperature "
-                f"for the build plate {job.bed_type}"
-            )
-        return problems
+        return gcode_problems(job)
 
     def job_problems(self, job: Job, link: Link, limits: Limits) -> list[str]:
         """

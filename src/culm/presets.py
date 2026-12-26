@@ -24,12 +24,14 @@ from culm import apps
 from culm.errors import PrinterError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 SLICE_TIMEOUT_S = 600.0
 KINDS = ("machine", "process", "filament")
 # The slicers by the names that the config and --slicer give them.
-STUDIO, ORCA = SLICERS = ("studio", "orca")
+STUDIO, ORCA, PRUSA = SLICERS = ("studio", "orca", "prusa")
+# Those that slice for a Bambu printer.
+BAMBU_SLICERS = (STUDIO, ORCA)
 # Keys that describe a preset file and are not settings of the preset that includes it.
 _TEMPLATE_META = frozenset({"name", "type", "from", "instantiation", "setting_id"})
 # Keys of a custom preset that say what it is and where it came from, and change no setting.
@@ -60,7 +62,7 @@ class PresetChoice:
     """
     process: str | None = None
     """
-    Defaults to the printer preset's `default_print_profile`.
+    Defaults to the printer preset's `default_print_profile`. PrusaSlicer has no default.
     """
     filament: str | None = None
     """
@@ -84,7 +86,7 @@ class SlicerSettings:
     choice: PresetChoice = PresetChoice()
     bambu_slicer: str = STUDIO
     """
-    The slicer for a Bambu printer: one of `SLICERS`.
+    The slicer for a Bambu printer: one of `BAMBU_SLICERS`.
     """
     studio_app: Path = field(default_factory=lambda: apps.studio().app)
     """
@@ -107,6 +109,14 @@ class SlicerSettings:
     """
     Directory of the presets the user saved in OrcaSlicer.
     """
+    prusa_app: Path = field(default_factory=lambda: apps.prusa().app)
+    """
+    PrusaSlicer's app directory.
+    """
+    prusa_datadir: Path = field(default_factory=lambda: apps.prusa().saved_presets)
+    """
+    The directory where PrusaSlicer keeps its settings and presets.
+    """
 
 
 @dataclass(frozen=True)
@@ -117,6 +127,9 @@ class Presets:
 
     merged: Mapping[str, Mapping[str, object]]
     bed_type: str
+    """
+    Empty for a slicer that has no such setting.
+    """
     changes: Mapping[str, Mapping[str, object]]
     """
     For each kind whose preset is a custom one: the settings it changes in its parent.
@@ -138,6 +151,19 @@ class SliceReport:
     output: Path
     presets: Presets
     warnings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ListedPresets:
+    """
+    The presets of one kind that a user can choose from.
+    """
+
+    names: tuple[str, ...]
+    saved: frozenset[str]
+    """
+    The names of those the user saved in the slicer.
+    """
 
 
 # Cached because merging one preset looks up each of its parents and templates.
@@ -329,6 +355,53 @@ class Library:
         return {key: value for key, value in own.items() if key not in _CUSTOM_META}
 
 
+def _is_for(library: Library, kind: str, name: str, machine: str) -> bool:
+    """
+    Whether a preset can be sliced with for the printer preset `machine`. One that lists
+    no printers is for all of them. A saved preset whose parent is another vendor's is
+    not for this library's printers.
+    """
+    try:
+        printers = library.flatten(kind, name).get("compatible_printers")
+    except PrinterError:
+        return False
+    return not printers or (isinstance(printers, list) and machine in printers)
+
+
+def list_presets(
+    library_for: Callable[[str | None], Library], kind: str, machine: str | None
+) -> ListedPresets:
+    """
+    The presets of `kind`, or with `machine` those for that printer preset, from the library
+    that `library_for` gives for a printer preset, or for None the whole one.
+    """
+    everything = library_for(None)
+    if machine and machine not in everything.names("machine"):
+        raise PrinterError(
+            f"{everything.slicer} has no printer preset named {machine!r} "
+            "(culm presets machine lists them)"
+        )
+    library = library_for(machine) if machine else everything
+    names = library.names(kind)
+    if machine and kind != "machine":
+        names = [name for name in names if _is_for(library, kind, name, machine)]
+    shipped = set(library.names(kind, saved=False))
+    return ListedPresets(tuple(names), frozenset(names) - shipped)
+
+
+def need_filament(choice: PresetChoice) -> str:
+    """
+    The chosen filament preset. Raises `PrinterError` when none is named.
+    """
+    if not choice.filament:
+        raise PrinterError(
+            "no filament preset: find out which filament is loaded, from the printer or the "
+            "user, and pass its preset with --filament "
+            f"(culm presets filament --machine '{choice.machine}' lists them)"
+        )
+    return choice.filament
+
+
 def _check_compatible(preset: Mapping[str, object], kind: str, machine: str) -> None:
     match preset.get("compatible_printers"):
         case list(printers) if printers and machine not in printers:
@@ -344,12 +417,7 @@ def resolve(library: Library, choice: PresetChoice) -> Presets:
     """
     if not choice.machine:
         raise PrinterError("no printer preset: pass --machine (culm presets machine lists them)")
-    if not choice.filament:
-        raise PrinterError(
-            "no filament preset: find out which filament is loaded, from the printer or the "
-            "user, and pass its preset with --filament "
-            f"(culm presets filament --machine '{choice.machine}' lists them)"
-        )
+    filament = need_filament(choice)
     machine = library.flatten("machine", choice.machine)
     vendor = library.vendor("machine", choice.machine)
 
@@ -363,7 +431,7 @@ def resolve(library: Library, choice: PresetChoice) -> Presets:
     names = {
         "machine": choice.machine,
         "process": choice.process or first(machine.get("default_print_profile")),
-        "filament": choice.filament,
+        "filament": filament,
     }
     merged: dict[str, Mapping[str, object]] = {"machine": machine}
     changes: dict[str, Mapping[str, object]] = {}
@@ -397,9 +465,9 @@ class Slicer(Protocol):
         """
         ...
 
-    def library(self, machine: str | None = None) -> Library:
+    def presets(self, kind: str, machine: str | None = None) -> ListedPresets:
         """
-        The presets to choose from: all of them, or those that go with a printer preset.
+        The presets of `kind` to choose from: all of them, or those for a printer preset.
         """
         ...
 

@@ -9,6 +9,7 @@ import pytest
 from culm import apps
 from culm.backends.bambu.printer import BambuPrinter
 from culm.backends.klipper.printer import KlipperPrinter
+from culm.orca import OrcaSlicer
 from culm.presets import SlicerSettings
 
 
@@ -40,7 +41,9 @@ def test_bambu_studio_is_run_from_where_the_platform_puts_it(
 ) -> None:
     layout = apps.studio(platform, {})
     monkeypatch.setattr(apps, "studio", lambda: layout)
-    slicer = BambuPrinter("h2s", "printer.test").slicer(SlicerSettings(studio_app=tmp_path), {})
+    slicer = BambuPrinter("h2s", "printer.test").make_slicer(
+        SlicerSettings(studio_app=tmp_path), {}
+    )
     assert (slicer.executable, slicer.profiles) == (tmp_path / binary, tmp_path / presets)
 
 
@@ -56,8 +59,28 @@ def test_orcaslicer_is_run_from_where_the_platform_puts_it(
 ) -> None:
     layout = apps.orca(platform, {})
     monkeypatch.setattr(apps, "orca", lambda: layout)
-    slicer = KlipperPrinter("voron", "printer.test").slicer(SlicerSettings(orca_app=tmp_path), {})
+    slicer = KlipperPrinter("voron", "printer.test").make_slicer(
+        SlicerSettings(orca_app=tmp_path), {}
+    )
+    assert isinstance(slicer, OrcaSlicer)
     assert (slicer.executable, slicer.profiles) == (tmp_path / binary, tmp_path / presets)
     checkout = tmp_path / "source" / "profiles"
     settings = SlicerSettings(orca_app=tmp_path, orca_profiles=checkout)
-    assert KlipperPrinter("voron", "printer.test").slicer(settings, {}).profiles == checkout
+    from_checkout = KlipperPrinter("voron", "printer.test").make_slicer(settings, {})
+    assert isinstance(from_checkout, OrcaSlicer)
+    assert from_checkout.profiles == checkout
+
+
+@pytest.mark.parametrize(
+    ("platform", "binary", "datadir"),
+    [
+        ("darwin", "MacOS/PrusaSlicer", "~/Library/Application Support/PrusaSlicer"),
+        ("win32", "prusa-slicer-console.exe", "~/AppData/Roaming/PrusaSlicer"),
+        ("linux", "bin/prusa-slicer", "~/.config/PrusaSlicer"),
+    ],
+)
+def test_prusaslicer_keeps_its_settings_and_presets_in_one_directory(
+    platform: str, binary: str, datadir: str
+) -> None:
+    layout = apps.prusa(platform, {})
+    assert (layout.executable, layout.saved_presets) == (binary, Path(datadir))
