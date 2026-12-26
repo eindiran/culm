@@ -70,6 +70,8 @@ when the time of a watch ran out before the job ended, or that of a pause before
 # The exit status of a watch or a pause whose time ran out, and the time without --minutes.
 _TIMED_OUT = 3
 _WATCH_MINUTES = 30.0
+# How long a watch takes a printer that reports no change at its word, in seconds.
+_QUIET_S = 60.0
 # The signals that ask a watcher to stop. Only Windows has SIGBREAK, which Ctrl-Break and
 # a process that sends CTRL_BREAK_EVENT raise there, where SIGTERM never arrives.
 _STOP_SIGNALS = tuple(
@@ -219,7 +221,13 @@ def start(args: argparse.Namespace, target: Target) -> Result:
             )
             return result
         printer.upload(args.file, name)
-        started = link.start(name, job)
+        try:
+            started = link.start(name, job)
+        except PrinterError as e:
+            raise PrinterError(
+                f"{e}. The print may have started: look at the printer's status before "
+                "printing it again"
+            ) from e
         current = link.status
         result.document.update(
             started=started.accepted,
@@ -268,7 +276,7 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
 
     With `--job` the printer counts as done only when it is idle and its job has that
     name, so a watch that starts before the job waits for it. An earlier job of the
-    same name is taken for it.
+    same name is taken for it. Raises `PrinterError` when the printer stops answering.
     """
     changes: list[dict[str, object]] = []
     deadline = time.monotonic() + args.minutes * 60
@@ -291,7 +299,11 @@ def watch(args: argparse.Namespace, target: Target) -> Result:
             remaining = deadline - time.monotonic()
             if done() or remaining <= 0:
                 break
-            link.wait(lambda seen=seen: _watched(link.status) != seen, remaining)
+            quiet_s = min(remaining, _QUIET_S)
+            changed = link.wait(lambda seen=seen: _watched(link.status) != seen, quiet_s)
+            # A link that only listens does not notice that the printer is gone.
+            if not changed and quiet_s < remaining and not link.refresh():
+                raise PrinterError("the printer stopped answering")
         final, finished = link.status, done()
     document = {
         "state": final.state,

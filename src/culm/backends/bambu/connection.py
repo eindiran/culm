@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from culm import apps
 from culm.errors import PrinterError
-from culm.text import SETTINGS_ENCODING
+from culm.text import read_secret
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -84,14 +84,4 @@ def read_access_code(path: Path) -> str:
     """
     Access code from `path`, without surrounding whitespace.
     """
-    try:
-        code = path.read_text(encoding=SETTINGS_ENCODING).strip()
-    except FileNotFoundError as e:
-        raise PrinterError(f"no access code file at {path}") from e
-    except UnicodeError as e:
-        raise PrinterError(f"{path} is not UTF-8 text") from e
-    except OSError as e:
-        raise PrinterError(f"cannot read {path}: {e}") from e
-    if not code:
-        raise PrinterError(f"{path} is empty")
-    return code
+    return read_secret(path, "access code")

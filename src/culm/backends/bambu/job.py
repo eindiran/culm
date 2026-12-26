@@ -16,7 +16,7 @@ from typing import IO, TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
 from culm.backends.bambu.status import IDLE_STATES, filaments_of, firmware_module, health_codes
-from culm.backends.base import Limits, limit_problems
+from culm.backends.base import Limits, as_float, limit_problems
 from culm.errors import PrinterError
 from culm.filament import bed_temperature, nozzle_temperature
 
@@ -172,16 +172,9 @@ def _plate_info(slice_info: bytes, plate: int) -> tuple[tuple[str, ...], int | N
         return (
             types,
             int(seconds) if seconds.isdecimal() else None,
-            _as_float(grams),
+            as_float(grams),
         )
     raise PrinterError(f"the file has no slice information for plate {plate}")
-
-
-def _as_float(text: object) -> float | None:
-    try:
-        return float(str(text))
-    except ValueError:
-        return None
 
 
 def read_job(path: Path, plate: int = 1) -> PrintJob:
@@ -276,8 +269,8 @@ def job_problems(job: PrintJob, state: PrinterState, limits: Limits) -> list[str
                 )
         case _:
             problems.append("the printer did not report its model")
-    sliced_nozzle = _as_float(job.settings.get("nozzle_diameter", ""))
-    printer_nozzle = _as_float(status.get("nozzle_diameter", ""))
+    sliced_nozzle = as_float(job.settings.get("nozzle_diameter", ""))
+    printer_nozzle = as_float(status.get("nozzle_diameter", ""))
     if sliced_nozzle is None or sliced_nozzle != printer_nozzle:
         problems.append(
             f"the file is sliced for a {job.settings.get('nozzle_diameter')} mm nozzle, "
@@ -323,7 +316,7 @@ def slice_problems(job: PrintJob) -> list[str]:
     problems = []
     if not job.md5_matches:
         problems.append("the G-code does not match the checksum stored in the file")
-    densities = [_as_float(value) for value in job.settings.get("filament_density", "").split(",")]
+    densities = [as_float(value) for value in job.settings.get("filament_density", "").split(",")]
     if not densities or any(not density for density in densities):
         problems.append("the file has no filament density: the slicer got incomplete presets")
     if job.settings.get("machine_start_gcode", "").startswith(_GENERIC_START_GCODE):

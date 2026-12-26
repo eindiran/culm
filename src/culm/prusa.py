@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
@@ -58,6 +59,17 @@ _LOG_PREFIX = re.compile(r"^(\[[^\]]*\]\s*){3}")
 _PROGRESS = re.compile(r"^\s*\d+%? => ")
 _WARNING = "print warning: "
 _EXPORTED = "Slicing result exported to "
+# A part on the bed in a 3MF, and the label that the G-code has for one that is printed, in
+# each form of the setting `gcode_label_objects`.
+_PLACED = re.compile(rb"<(?:\w+:)?item\b[^>]*>")
+_LEFT_OUT_ON_PURPOSE = re.compile(rb"""\bprintable\s*=\s*["']0""")
+_LABELS = (
+    re.compile(rb"^; printing object .*", re.MULTILINE),
+    re.compile(rb"^M486 S\d+", re.MULTILINE),
+)
+# Klipper's label. Two parts can have the same one, and each is defined once.
+_DEFINED = re.compile(rb"^EXCLUDE_OBJECT_DEFINE ", re.MULTILINE)
+_LABEL_SETTING = "gcode_label_objects"
 _SCRIPT_FOUND = "A post-processing script has been detected"
 
 
@@ -243,8 +255,8 @@ class PrusaSlicer:
         Slice `model` with PrusaSlicer and write the G-code to `output`.
 
         Raises `PrinterError` when a preset is missing or does not go with the others,
-        PrusaSlicer cannot be run, does not finish within `timeout_s` seconds, or writes no
-        G-code for the chosen printer.
+        PrusaSlicer cannot be run, does not finish within `timeout_s` seconds, writes no
+        G-code for the chosen printer, or leaves out a part of a 3MF.
         """
         if model.suffix.lower() not in _MODELS:
             raise PrinterError(f"PrusaSlicer slices an STL, 3MF or STEP model: {model.name}")
@@ -253,9 +265,11 @@ class PrusaSlicer:
         with tempfile.TemporaryDirectory() as tmp:
             workdir = Path(tmp)
             sliced = workdir / "plate.gcode"
+            placed = _placed_parts(model) if model.suffix.lower() == ".3mf" else 0
             printed = self._run(
                 workdir,
                 *_named(chosen),
+                *(self._labels(chosen, workdir) if placed > 1 else ()),
                 "--no-binary-gcode",
                 "--export-gcode",
                 f"--output={sliced}",
@@ -268,10 +282,24 @@ class PrusaSlicer:
                 raise PrinterError(
                     f"PrusaSlicer sliced for {sliced_for}, and {chosen['machine']} was chosen"
                 )
+            if placed > 1 and (missing := placed - _printed_parts(sliced)) > 0:
+                raise PrinterError(
+                    f"PrusaSlicer leaves out {missing} of the {placed} parts of {model.name}, "
+                    "which are not wholly on the bed: move them there in PrusaSlicer's window, "
+                    "or slice fewer parts at a time"
+                )
             changes, unknown = self._changes(chosen, saved, workdir)
             move_sliced(sliced, output)
         presets = Presets({kind: {"name": name} for kind, name in chosen.items()}, "", changes)
         return SliceReport(output, presets, (*printed.warnings(), *unknown))
+
+    def _labels(self, chosen: Mapping[str, str], workdir: Path) -> tuple[str, ...]:
+        """
+        The option that labels the parts in the G-code, for presets that do not. The labels
+        are comments.
+        """
+        labeled = self._settings(chosen, workdir).get(_LABEL_SETTING) in ("octoprint", "firmware")
+        return () if labeled else ("--gcode-label-objects=octoprint",)
 
     def _changes(
         self, chosen: Mapping[str, str], saved: frozenset[str], workdir: Path
@@ -335,6 +363,30 @@ def _read_settings(path: Path) -> dict[str, str]:
         return {}
     pairs = (line.partition("=") for line in lines if "=" in line and line[:1] != "#")
     return {key.strip(): value.strip() for key, _, value in pairs}
+
+
+def _placed_parts(model: Path) -> int:
+    """
+    How many parts a 3MF places on the bed to be printed. 0 for a file that cannot be read,
+    which PrusaSlicer then refuses itself.
+
+    PrusaSlicer keeps the places that a 3MF gives its parts. It arranges those of other files.
+    """
+    try:
+        with zipfile.ZipFile(model) as archive:
+            models = [archive.read(n) for n in archive.namelist() if n.endswith(".model")]
+    except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
+        return 0
+    placed = (item for text in models for item in _PLACED.findall(text))
+    return sum(not _LEFT_OUT_ON_PURPOSE.search(item) for item in placed)
+
+
+def _printed_parts(gcode: Path) -> int:
+    """
+    How many parts the labels in a G-code file name.
+    """
+    text = gcode.read_bytes()
+    return max(len(_DEFINED.findall(text)), *(len(set(label.findall(text))) for label in _LABELS))
 
 
 def _printer_preset(gcode: Path) -> str | None:

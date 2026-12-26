@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from culm.backends.klipper.gcode import GcodeJob, read_gcode
+from culm.backends.gcode import GcodeJob, read_gcode
 from culm.errors import PrinterError
 
 MOVES = "G28\nG1 X10 Y10 E1\n"

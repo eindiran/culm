@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 
 from culm.errors import PrinterError
 from culm.presets import (
-    KINDS,
     SLICE_TIMEOUT_S,
     Library,
     ListedPresets,
@@ -24,8 +23,11 @@ from culm.presets import (
     check_paths,
     list_presets,
     move_sliced,
+    plate_count,
+    plates_warning,
     resolve,
     run_slicer,
+    slice_command,
 )
 
 if TYPE_CHECKING:
@@ -89,50 +91,19 @@ class StudioSlicer:
         presets = resolve(self.library(), self.choice)
         with tempfile.TemporaryDirectory() as tmp:
             workdir = Path(tmp)
-            preset_files = {kind: workdir / f"{kind}.json" for kind in KINDS}
-            for kind, path in preset_files.items():
-                path.write_text(json.dumps(presets.merged[kind]), encoding="utf-8")
-            command = studio_command(
-                self.executable, preset_files, presets.bed_type, model.resolve(), workdir
-            )
+            sliced = workdir / f"plate{SLICED_SUFFIX}"
+            command = slice_command(self.executable, presets, model, workdir, into_3mf=sliced.name)
             done = run_slicer(NAME, command, workdir, timeout_s)
             result = _read_result(workdir, done)
-            move_sliced(workdir / f"plate{SLICED_SUFFIX}", output)
-        return SliceReport(output, presets, _warnings(result))
-
-
-def studio_command(
-    executable: Path, preset_files: Mapping[str, Path], bed_type: str, model: Path, workdir: Path
-) -> list[str]:
-    """
-    The Bambu Studio command line that slices `model` into `workdir`.
-    """
-    return [
-        str(executable),
-        "--curr-bed-type",
-        bed_type,
-        "--load-settings",
-        f"{preset_files['machine']};{preset_files['process']}",
-        "--load-filaments",
-        str(preset_files["filament"]),
-        "--arrange",
-        "1",
-        "--slice",
-        "0",
-        # Leaves the mesh out, as the sliced file that Bambu Studio's window exports does.
-        "--min-save",
-        "--export-3mf",
-        f"plate{SLICED_SUFFIX}",
-        "--outputdir",
-        str(workdir),
-        str(model),
-    ]
+            warnings = (*plates_warning(plate_count(workdir)), *_warnings(result))
+            move_sliced(sliced, output)
+        return SliceReport(output, presets, warnings)
 
 
 def _read_result(workdir: Path, done: subprocess.CompletedProcess[bytes]) -> dict[str, object]:
     try:
         result = json.loads((workdir / "result.json").read_text("utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:
         last = done.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["no output"]
         raise PrinterError(
             f"Bambu Studio exited with status {done.returncode} and wrote no result: {last[0]}"

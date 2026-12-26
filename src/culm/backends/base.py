@@ -72,6 +72,37 @@ def whole(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def as_float(text: object) -> float | None:
+    """
+    The number that `text` states, else None.
+    """
+    try:
+        return float(str(text))
+    except ValueError:
+        return None
+
+
+def table_of(value: object) -> dict[str, object]:
+    """
+    `value` when it is a JSON object, else an empty one.
+    """
+    return value if isinstance(value, dict) else {}
+
+
+def items_of(value: object) -> list[object]:
+    """
+    `value` when it is a JSON array, else an empty one.
+    """
+    return value if isinstance(value, list) else []
+
+
+def text_of(value: object) -> str | None:
+    """
+    `value` when it is a string that is not empty, else None.
+    """
+    return value if isinstance(value, str) and value else None
+
+
 @dataclass(frozen=True)
 class Status:
     """
@@ -329,6 +360,19 @@ def check_name(name: str) -> str:
     plain = name and name.isprintable() and not name.startswith(".")
     if not plain or any(mark in name for mark in '/\\"'):
         raise PrinterError(f"{name!r} is not a plain file name")
+    return name
+
+
+def check_path(name: str, barred: str = "") -> str:
+    """
+    `name` when it can be a path below the directory of a printer's jobs.
+
+    Raises `PrinterError` otherwise, also for one with a character of `barred`.
+    """
+    parts = name.split("/")
+    odd = not name.isprintable() or any(mark in name for mark in ("\\", *barred))
+    if odd or any(part in ("", ".", "..") for part in parts):
+        raise PrinterError(f"{name!r} is not the name of a file in the printer's storage")
     return name
 
 

@@ -9,7 +9,6 @@ checkout of its source, and the command line needs the build plate named.
 
 from __future__ import annotations
 
-import json
 import re
 import tempfile
 import zipfile
@@ -21,7 +20,6 @@ from xml.etree import ElementTree as ET
 from culm import apps
 from culm.errors import PrinterError
 from culm.presets import (
-    KINDS,
     SLICE_TIMEOUT_S,
     Library,
     ListedPresets,
@@ -30,13 +28,15 @@ from culm.presets import (
     check_paths,
     list_presets,
     move_sliced,
+    plate_count,
+    plates_warning,
     resolve,
     run_slicer,
+    slice_command,
 )
 
 if TYPE_CHECKING:
     import subprocess
-    from collections.abc import Mapping
 
     from culm.presets import SlicerSettings
 
@@ -160,7 +160,8 @@ class OrcaSlicer:
         Slice `model` with OrcaSlicer and write the sliced file to `output`.
 
         Raises `PrinterError` when a preset is missing, OrcaSlicer cannot be run, does
-        not finish within `timeout_s` seconds, or does not write the sliced file.
+        not finish within `timeout_s` seconds, does not write the sliced file, or needs more
+        than one plate for a `.gcode`.
         """
         if model.suffix.lower() not in (".stl", ".3mf"):
             raise PrinterError(f"culm slices an STL or 3MF model with OrcaSlicer: {model.name}")
@@ -173,43 +174,21 @@ class OrcaSlicer:
         presets = resolve(self.library(self.choice.machine), self.choice)
         with tempfile.TemporaryDirectory() as tmp:
             workdir = Path(tmp)
-            preset_files = {kind: workdir / f"{kind}.json" for kind in KINDS}
-            for kind, path in preset_files.items():
-                path.write_text(json.dumps(presets.merged[kind]), encoding="utf-8")
-            command = self._command(preset_files, presets.bed_type, model.resolve(), workdir)
+            into_3mf = _SLICED_3MF if self.into_3mf else None
+            command = slice_command(self.executable, presets, model, workdir, into_3mf=into_3mf)
             done = run_slicer(NAME, command, workdir, timeout_s)
-            sliced = workdir / (_SLICED_3MF if self.into_3mf else _SLICED)
+            sliced = workdir / (into_3mf or _SLICED)
             if done.returncode != 0 or not sliced.is_file():
                 raise PrinterError(_failure(done))
-            warnings = _warnings(sliced) if self.into_3mf else ()
+            plates = plate_count(workdir)
+            if plates > 1 and not self.into_3mf:
+                raise PrinterError(
+                    f"the model takes {plates} plates, and a .gcode holds one: slice fewer of "
+                    "its parts at a time"
+                )
+            warnings = (*plates_warning(plates), *_warnings(sliced)) if self.into_3mf else ()
             move_sliced(sliced, output)
         return SliceReport(output, presets, warnings)
-
-    def _command(
-        self, preset_files: Mapping[str, Path], bed_type: str, model: Path, workdir: Path
-    ) -> list[str]:
-        """
-        The command line that slices `model` into `workdir`.
-        """
-        # --min-save leaves the mesh out, as it does for Bambu Studio.
-        exported = ["--min-save", "--export-3mf", _SLICED_3MF] if self.into_3mf else []
-        return [
-            str(self.executable),
-            "--curr-bed-type",
-            bed_type,
-            "--load-settings",
-            f"{preset_files['machine']};{preset_files['process']}",
-            "--load-filaments",
-            str(preset_files["filament"]),
-            "--arrange",
-            "1",
-            "--slice",
-            "0",
-            *exported,
-            "--outputdir",
-            str(workdir),
-            str(model),
-        ]
 
 
 def _warnings(sliced: Path) -> tuple[str, ...]:

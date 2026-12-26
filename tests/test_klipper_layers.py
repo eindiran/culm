@@ -7,8 +7,8 @@ from collections.abc import Iterator
 import pytest
 
 from culm import cli
+from culm.backends.gcode import layer_end
 from culm.backends.klipper import printer as printer_module
-from culm.backends.klipper.gcode import layer_end
 from culm.backends.klipper.printer import KlipperPrinter
 from culm.errors import PrinterError
 from moonraker_fake import FakeMoonraker

@@ -3,8 +3,7 @@ One frame from the printer's camera, an RTSP stream over TLS that ffmpeg decodes
 
 ffmpeg runs with its certificate check off, because it rejects the printer's certificate
 even with Bambu's CA file. The stream is encrypted, but nothing proves that it is the
-printer's.
-The stream's address comes from a status report, which arrives over a verified connection.
+printer's. Its address comes from a status report, which arrives over a verified connection.
 """
 
 from __future__ import annotations

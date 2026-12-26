@@ -3,20 +3,23 @@ Tests for the RepRapFirmware backend, with the board replaced by a server on the
 interface that answers as the firmware's documentation and source describe.
 """
 
+import asyncio
 import os
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from mcp.types import CallToolResult
 
 from culm import cli
 from culm.backends.base import JobState, StoredFile
 from culm.backends.rrf import duet as duet_module
 from culm.backends.rrf import legacy as legacy_module
 from culm.backends.rrf import printer as printer_module
-from culm.backends.rrf.printer import RrfPrinter, job_name, quoted
+from culm.backends.rrf.printer import RrfLink, RrfPrinter, job_name, quoted
 from culm.errors import PrinterError
+from culm.mcp_server import build
 from culm.watcher import Kind, Tracker
 from rrf_fake import ROOT, FakeDuet
 
@@ -191,7 +194,7 @@ def test_a_password_is_needed_only_where_the_board_has_one(duet: FakeDuet, tmp_p
     with pytest.raises(PrinterError, match="no password file"):
         rrf(duet, password_file=tmp_path / "absent").preflight()
     file.write_text("\n", encoding="utf-8")
-    with pytest.raises(PrinterError, match="does not hold a password"):
+    with pytest.raises(PrinterError, match="is empty"):
         rrf(duet, password_file=file).preflight()
 
 
@@ -373,6 +376,29 @@ def test_a_printer_without_a_job_is_sent_nothing_to_stop_or_resume(duet: FakeDue
     assert refused.detail.startswith("Error: M25: Cannot pause print")
 
 
+def test_a_connection_that_is_lost_after_the_start_does_not_hide_the_print(
+    duet: FakeDuet, gcode: Path, config: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lost(_link: RrfLink) -> None:
+        if duet.codes:
+            raise PrinterError("cannot reach the printer")
+
+    monkeypatch.setattr(RrfLink, "_poll", _also(lost, RrfLink._poll))
+    with pytest.raises(
+        PrinterError, match=r"cannot reach the printer\. The print may have started"
+    ):
+        cli.run(["print", str(gcode), "--user-approved", PLA, config()])
+    assert duet.codes == [f'M32 "{CUBE}"']
+
+
+def _also(first: Callable[[RrfLink], None], then: Callable[[RrfLink], None]) -> object:
+    def both(link: RrfLink) -> None:
+        first(link)
+        then(link)
+
+    return both
+
+
 def test_a_start_is_refused_with_what_the_firmware_says(either: FakeDuet, gcode: Path) -> None:
     duet = either
     printer = rrf(duet)
@@ -400,6 +426,15 @@ def test_a_layer_is_done_once_the_next_one_begins(duet: FakeDuet) -> None:
         link.refresh()
         with pytest.raises(PrinterError, match="has 5 layers: it cannot pause after layer 5"):
             link.layer_done(5)
+
+
+def test_an_agent_can_ask_for_the_whole_report(
+    either: FakeDuet, config: Callable[..., str]
+) -> None:
+    result = asyncio.run(build([config()]).call_tool("printer_status", {"report": True}))
+    assert isinstance(result, CallToolResult)
+    assert result.structured_content is not None
+    assert result.structured_content["report"]["state"]["status"] == "idle"
 
 
 def test_a_watch_ends_with_the_job(duet: FakeDuet, config: Callable[..., str]) -> None:
@@ -451,7 +486,6 @@ def test_version_2_reports_a_job_in_the_same_terms(duet: FakeDuet) -> None:
     ]
     with rrf(duet).link() as link:
         status = link.status
-        assert link.report()["state"]
     assert (status.state, status.printer_state) == (JobState.PRINTING, "processing")
     # Three quarters of the slicer's 2400 s.
     assert (status.job, status.percent, status.minutes_left) == ("cube.gcode", 25, 30)

@@ -26,15 +26,25 @@ from culm.backends.base import (
     Limits,
     Link,
     Option,
-    Printer,
     Reply,
     Started,
     Status,
     StoredFile,
+    as_float,
     check_image,
+    check_path,
     limit_problems,
     number,
+    table_of,
+    text_of,
     whole,
+)
+from culm.backends.gcode import GcodeJob, layer_end, tools_of, words_of
+from culm.backends.gcode_printer import (
+    GCODE_OPTIONS,
+    GcodePrinter,
+    PollingLink,
+    named_commands,
 )
 from culm.backends.klipper.filament import (
     HAPPY_HARE,
@@ -46,15 +56,6 @@ from culm.backends.klipper.filament import (
     in_use,
     spool_of,
 )
-from culm.backends.klipper.gcode import (
-    SUFFIX,
-    GcodeJob,
-    gcode_problems,
-    layer_end,
-    read_gcode,
-    tools_of,
-    words_of,
-)
 from culm.backends.klipper.moonraker import (
     DEFAULT_PORT,
     Moonraker,
@@ -64,15 +65,9 @@ from culm.backends.klipper.moonraker import (
 )
 from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, check, contradiction
-from culm.presets import ORCA, PresetChoice
-from culm.slicers import GCODE_SLICERS, gcode_slicer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
-
-    from culm.orca import OrcaSlicer
-    from culm.presets import SlicerSettings
-    from culm.prusa import PrusaSlicer
+    from collections.abc import Mapping
 
 # The printer objects whose status is asked for:
 # https://moonraker.readthedocs.io/en/latest/printer_objects/
@@ -116,8 +111,6 @@ _PROBED_RANGE = re.compile(r"Probed points range: ([\d.]+) tolerance: ([\d.]+)")
 # The least progress through the file from which the time left is worked out without a
 # slicer's estimate, and from which the progress that M73 sets is believed.
 _LEAST_PROGRESS = 0.01
-# The most missing commands that a warning names.
-_MOST_NAMED = 5
 _JPEG_SUFFIXES = (".jpg", ".jpeg")
 
 
@@ -131,18 +124,7 @@ def resolve_address(host: str, address: str, *, https: bool = False) -> str:
     return urljoin(f"{'https' if https else 'http'}://{host}/", address)
 
 
-def _table(value: object) -> Mapping[str, object]:
-    return value if isinstance(value, dict) else {}
-
-
-def _as_float(text: object) -> float | None:
-    try:
-        return float(str(text))
-    except ValueError:
-        return None
-
-
-class KlipperLink(Link):
+class KlipperLink(PollingLink):
     """
     A printer's status as Moonraker last gave it, and the commands that act on its job.
     """
@@ -151,6 +133,7 @@ class KlipperLink(Link):
         """
         Raises `PrinterError` when Moonraker cannot be reached or Klipper is not there.
         """
+        super().__init__(printer.timeout_s)
         self._printer = printer
         self._api = printer.api()
         self._objects: Mapping[str, object] = {}
@@ -158,12 +141,11 @@ class KlipperLink(Link):
         self._estimates: dict[str, float | None] = {}
         # Where layers end in the files that were seen printing, by file and layer.
         self._layer_ends: dict[tuple[str, int], int] = {}
-        self._poll_at = 0.0
         self._server: Mapping[str, object] = {}
         self._info: Mapping[str, object] = {}
         self._poll()
-        self._server = _table(self._ask("GET", "/server/info"))
-        self._info = _table(self._ask("GET", "/printer/info"))
+        self._server = table_of(self._ask("GET", "/server/info"))
+        self._info = table_of(self._ask("GET", "/printer/info"))
 
     def close(self) -> None:
         """
@@ -200,13 +182,13 @@ class KlipperLink(Link):
         except MoonrakerError as e:
             if e.status != HTTPStatus.SERVICE_UNAVAILABLE:
                 raise
-            server = _table(self._ask("GET", "/server/info"))
+            server = table_of(self._ask("GET", "/server/info"))
             raise PrinterError(
                 "Klipper is not connected to Moonraker: "
                 f"klippy_state is {server.get('klippy_state', 'not reported')}"
             ) from e
-        objects = _table(_table(answer).get("status"))
-        klippy = _table(objects.get("webhooks")).get("state")
+        objects = table_of(table_of(answer).get("status"))
+        klippy = table_of(objects.get("webhooks")).get("state")
         if klippy != _READY and klippy not in _FAULTED:
             raise PrinterError(f"Klipper is not ready: its state is {klippy}")
         self._objects = objects
@@ -215,11 +197,11 @@ class KlipperLink(Link):
         if filename and not status.idle and filename not in self._estimates:
             # Asked for here, so that reading the status sends no request.
             metadata = self._ask("GET", "/server/files/metadata", query={"filename": filename})
-            self._estimates[filename] = number(_table(metadata).get("estimated_time"))
+            self._estimates[filename] = number(table_of(metadata).get("estimated_time"))
         self._poll_at = time.monotonic() + (POLL_IDLE_S if status.idle else POLL_BUSY_S)
 
     def _object(self, name: str) -> Mapping[str, object]:
-        return _table(self._objects.get(name))
+        return table_of(self._objects.get(name))
 
     def _klippy(self) -> tuple[str, str]:
         """
@@ -277,9 +259,8 @@ class KlipperLink(Link):
         # until its first M73.
         if progress is None or (read is not None and read < _LEAST_PROGRESS):
             progress = read
-        layer_info = _table(stats.get("info"))
+        layer_info = table_of(stats.get("info"))
         error = stats.get("message") if state is JobState.FAILED else ""
-        text = display.get("message")
         homed = self._homed_axes()
         faulted = klippy != _READY
         return Status(
@@ -290,7 +271,7 @@ class KlipperLink(Link):
             minutes_left=self._minutes_left(state, progress),
             layer=whole(layer_info.get("current_layer")),
             layers=whole(layer_info.get("total_layer")),
-            stage=text if isinstance(text, str) and text else None,
+            stage=text_of(display.get("message")),
             nozzle_c=number(extruder.get("temperature")),
             nozzle_target_c=number(extruder.get("target")),
             bed_c=number(bed.get("temperature")),
@@ -298,7 +279,7 @@ class KlipperLink(Link):
             print_error=" ".join(str(error or "").split()),
             health=frozenset({f"Klipper {klippy}: {message}".rstrip(": ")} if faulted else ()),
             model=self._printer.model,
-            firmware=_text(self._info.get("software_version")),
+            firmware=text_of(self._info.get("software_version")),
             extras={
                 "klippy_state": klippy,
                 "moonraker": self._server.get("moonraker_version"),
@@ -342,14 +323,16 @@ class KlipperLink(Link):
         have is empty.
         """
         body = {"objects": dict.fromkeys(names)}
-        found = _table(_table(self._ask("POST", "/printer/objects/query", body=body)).get("status"))
-        return {name: _table(found.get(name)) for name in names}
+        found = table_of(
+            table_of(self._ask("POST", "/printer/objects/query", body=body)).get("status")
+        )
+        return {name: table_of(found.get(name)) for name in names}
 
     def sensors(self) -> dict[str, Mapping[str, object]]:
         """
         The status of each filament sensor by its name in printer.cfg.
         """
-        listed = _table(self._ask("GET", "/printer/objects/list")).get("objects")
+        listed = table_of(self._ask("GET", "/printer/objects/list")).get("objects")
         names = [
             str(name)
             for name in (listed if isinstance(listed, list) else ())
@@ -363,7 +346,7 @@ class KlipperLink(Link):
         The spool that is active in Spoolman. None when Moonraker has no Spoolman or no
         spool is set. Its material is None when Spoolman does not answer.
         """
-        spool_id = whole(_table(self._ask("GET", "/server/spoolman/status")).get("spool_id"))
+        spool_id = whole(table_of(self._ask("GET", "/server/spoolman/status")).get("spool_id"))
         if spool_id is None:
             return None
         request = {"request_method": "GET", "path": f"/v1/spool/{spool_id}"}
@@ -376,31 +359,6 @@ class KlipperLink(Link):
         mmu = self.objects(HAPPY_HARE)[HAPPY_HARE]
         spool = None if in_use(mmu) else self.active_spool()
         return [*gates_of(mmu), *([spool] if spool else [])]
-
-    def wait(self, done: Callable[[], bool], timeout_s: float | None = None) -> bool:
-        """
-        Ask for the status each time it is due, until `done()` holds.
-
-        Raises `PrinterError` when a request fails.
-        """
-        waited = self._printer.timeout_s if timeout_s is None else timeout_s
-        deadline = time.monotonic() + waited
-        while not done():
-            now = time.monotonic()
-            if now >= deadline:
-                return False
-            if self._poll_at > now:
-                time.sleep(min(self._poll_at, deadline) - now)
-            if time.monotonic() >= self._poll_at:
-                self._poll()
-        return True
-
-    def refresh(self, timeout_s: float | None = None) -> bool:
-        """
-        Ask for the status now. Raises `PrinterError` where another backend returns False.
-        """
-        self._poll()
-        return True
 
     def _command(self, action: str, body: Mapping[str, object] | None = None) -> Reply:
         """
@@ -538,7 +496,7 @@ class KlipperLink(Link):
         """
         The lines of Klipper's console that Moonraker keeps, oldest first, with their times.
         """
-        stored = _table(self._ask("GET", "/server/gcode_store")).get("gcode_store")
+        stored = table_of(self._ask("GET", "/server/gcode_store")).get("gcode_store")
         lines = []
         for entry in stored if isinstance(stored, list) else ():
             match entry:
@@ -553,8 +511,8 @@ class KlipperLink(Link):
         body = {"objects": {"configfile": ["settings"]}}
         found: object = self._ask("POST", "/printer/objects/query", body=body)
         for key in ("status", "configfile", "settings"):
-            found = _table(found).get(key)
-        return _table(found)
+            found = table_of(found).get(key)
+        return table_of(found)
 
     def commands(self) -> frozenset[str]:
         """
@@ -567,13 +525,13 @@ class KlipperLink(Link):
             # Klipper then lists the few commands that work in that state.
             return frozenset()
         listed = self.objects("gcode")["gcode"].get("commands")
-        return frozenset(_table(listed) or _table(self._ask("GET", "/printer/gcode/help")))
+        return frozenset(table_of(listed) or table_of(self._ask("GET", "/printer/gcode/help")))
 
     def nozzle_diameter(self) -> float | None:
         """
         The `nozzle_diameter` of printer.cfg's `[extruder]`, in mm.
         """
-        return number(_table(self._settings().get("extruder")).get("nozzle_diameter"))
+        return number(table_of(self._settings().get("extruder")).get("nozzle_diameter"))
 
     def _snapshot_url(self) -> str:
         """
@@ -581,7 +539,7 @@ class KlipperLink(Link):
         """
         address = self._printer.snapshot_url
         if not address:
-            listed = _table(self._api.request("GET", "/server/webcams/list")).get("webcams")
+            listed = table_of(self._api.request("GET", "/server/webcams/list")).get("webcams")
             for webcam in listed if isinstance(listed, list) else ():
                 match webcam:
                     case {"snapshot_url": str(url), **rest} if url and rest.get("enabled", True):
@@ -619,28 +577,13 @@ class KlipperLink(Link):
         return len(frame)
 
 
-def _text(value: object) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def _check_path(name: str) -> str:
-    """
-    `name` when it can name a file below Moonraker's `gcodes` root.
-    """
-    parts = name.split("/")
-    if not name.isprintable() or "\\" in name or any(part in ("", ".", "..") for part in parts):
-        raise PrinterError(f"{name!r} is not the name of a file in the printer's storage")
-    return name
-
-
 @dataclass(frozen=True)
-class KlipperPrinter(Printer):
+class KlipperPrinter(GcodePrinter):
     """
     A Klipper printer whose Moonraker listens at `host`.
     """
 
     backend: ClassVar[str] = "klipper"
-    sliced_suffix: ClassVar[str] = SUFFIX
     options: ClassVar[tuple[Option, ...]] = (
         Option("port", int, f"Moonraker's port (default: {DEFAULT_PORT})"),
         Option("https", bool, "reach Moonraker over HTTPS"),
@@ -659,16 +602,7 @@ class KlipperPrinter(Printer):
             Path,
             "file that holds the key the camera at snapshot_url takes in an X-Api-Key header",
         ),
-        Option("model", str, "the printer model a sliced file has to name"),
-        Option("slicer", str, "what culm slice slices with (default: orca)", GCODE_SLICERS),
-        Option("machine", str, "the slicer's printer preset that culm slice uses"),
-        Option(
-            "process",
-            str,
-            "the slicer's process preset (default: the printer preset's; prusa has none)",
-        ),
-        Option("filament", str, "the slicer's filament preset for a slice that names none"),
-        Option("bed_type", str, "build plate for a slice with orca, such as Textured PEI Plate"),
+        *GCODE_OPTIONS,
     )
 
     port: int = DEFAULT_PORT
@@ -676,21 +610,6 @@ class KlipperPrinter(Printer):
     api_key_file: Path | None = None
     snapshot_url: str | None = None
     snapshot_key_file: Path | None = None
-    model: str | None = None
-    slicer: str = ORCA
-    machine: str | None = None
-    process: str | None = None
-    filament: str | None = None
-    bed_type: str | None = None
-
-    def make_slicer(
-        self, settings: SlicerSettings, chosen: Mapping[str, str], app: str | None = None
-    ) -> OrcaSlicer | PrusaSlicer:
-        """
-        OrcaSlicer or PrusaSlicer with this printer's presets, or those of `chosen`.
-        """
-        own = PresetChoice(self.machine, self.process, self.filament, self.bed_type)
-        return gcode_slicer(settings, own, chosen, own=self.slicer, app=app)
 
     def api(self) -> Moonraker:
         """
@@ -750,21 +669,7 @@ class KlipperPrinter(Printer):
         """
         Delete the file at the path `name` below the `gcodes` root.
         """
-        self.api().request("DELETE", f"/server/files/gcodes/{quote(_check_path(name))}")
-
-    def read_job(self, path: Path, plate: int = 1) -> GcodeJob:
-        """
-        Read what the slicer's comments in a `.gcode` file say about the job.
-        """
-        if plate != 1:
-            raise PrinterError(f"a G-code file holds one plate, and plate {plate} was asked for")
-        return read_gcode(path)
-
-    def slice_problems(self, job: Job) -> list[str]:
-        """
-        Reasons the G-code is not a sound slice: no print time, or a cold bed.
-        """
-        return gcode_problems(job)
+        self.api().request("DELETE", f"/server/files/gcodes/{quote(check_path(name))}")
 
     def job_problems(self, job: Job, link: Link, limits: Limits) -> list[str]:
         """
@@ -772,11 +677,8 @@ class KlipperPrinter(Printer):
         """
         if not isinstance(link, KlipperLink):
             raise PrinterError("a Klipper printer checks a file over its own connection")
-        problems = []
-        if self.model and job.printer_model != self.model:
-            sliced_for = job.printer_model or "a printer it does not name"
-            problems.append(f"the file is sliced for {sliced_for}, the printer is a {self.model}")
-        sliced_nozzle = _as_float(job.nozzle_diameter)
+        problems = self.model_problems(job)
+        sliced_nozzle = as_float(job.nozzle_diameter)
         printer_nozzle = link.nozzle_diameter()
         if None not in (sliced_nozzle, printer_nozzle) and sliced_nozzle != printer_nozzle:
             problems.append(
@@ -796,8 +698,7 @@ class KlipperPrinter(Printer):
         missing = [word for word in words_of(job.path) if word not in known] if job.path else []
         if not known or not missing:
             return []
-        more = len(missing) - _MOST_NAMED
-        named = ", ".join(missing[:_MOST_NAMED]) + (f" and {more} more" if more > 0 else "")
+        named = named_commands(missing)
         return [f"commands the printer does not list, which Klipper skips: {named}"]
 
     def check_filament(self, job: Job, link: Link, stated: str | None) -> FilamentCheck:

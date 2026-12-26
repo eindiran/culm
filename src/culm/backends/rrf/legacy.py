@@ -16,7 +16,7 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from culm.backends.base import number, whole
+from culm.backends.base import items_of, number, table_of, whole
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -46,14 +46,6 @@ _ENDED = re.compile(r"(Finished|Cancelled) printing file (.+), print time was (\
 REPLY_WAIT_S = 0.5
 
 
-def _table(value: object) -> dict[str, object]:
-    return value if isinstance(value, dict) else {}
-
-
-def _items(value: object) -> list[object]:
-    return value if isinstance(value, list) else []
-
-
 class LegacyModel:
     """
     The status of a board with RepRapFirmware 2, asked for through the session `api`.
@@ -70,7 +62,7 @@ class LegacyModel:
         self._reply = ""
         # The name and the duration of the job that ended last, as the object model has them.
         self._ended: tuple[str, int | None] | None = None
-        self._tools = _items(api.request("/rr_status", {"type": "2"}).get("tools"))
+        self._tools = items_of(api.request("/rr_status", {"type": "2"}).get("tools"))
         self._board = api.request("/rr_config")
 
     def reply(self) -> str:
@@ -131,7 +123,7 @@ class LegacyModel:
             self._ended = (name, printed if how == "Finished" else 0)
 
     def _state(self) -> dict[str, object]:
-        box = _table(_table(self._status.get("output")).get("msgBox"))
+        box = table_of(table_of(self._status.get("output")).get("msgBox"))
         return {
             "status": self._word(),
             "currentTool": self._status.get("currentTool"),
@@ -151,28 +143,28 @@ class LegacyModel:
                 # `printDuration` also counts heating and probing, so the time left goes by
                 # the part of the file that is left.
                 "slicer": planned * (1 - read) if planned else None,
-                "file": number(_table(self._status.get("timesLeft")).get("file")) or None,
+                "file": number(table_of(self._status.get("timesLeft")).get("file")) or None,
             },
             "lastFileName": name,
             "lastDuration": duration,
         }
 
     def _heat(self) -> dict[str, object]:
-        temps = _table(self._status.get("temps"))
-        bed, tools = _table(temps.get("bed")), _table(temps.get("tools"))
+        temps = table_of(self._status.get("temps"))
+        bed, tools = table_of(temps.get("bed")), table_of(temps.get("tools"))
         targets: dict[object, dict[str, object]] = {}
         # The temperatures of the tools are listed in the order of the tools.
         for at, tool in enumerate(self._tools):
-            for nth, heater in enumerate(_items(_table(tool).get("heaters"))):
+            for nth, heater in enumerate(items_of(table_of(tool).get("heaters"))):
                 targets[heater] = {
-                    kind: _items(row)[nth]
+                    kind: items_of(row)[nth]
                     for kind in ("active", "standby")
-                    for row in _items(tools.get(kind))[at : at + 1]
-                    if nth < len(_items(row))
+                    for row in items_of(tools.get(kind))[at : at + 1]
+                    if nth < len(items_of(row))
                 }
         if bed:
             targets[bed.get("heater")] = {kind: bed.get(kind) for kind in ("active", "standby")}
-        states = [whole(state) or 0 for state in _items(temps.get("state"))]
+        states = [whole(state) or 0 for state in items_of(temps.get("state"))]
         return {
             "bedHeaters": [bed.get("heater")] if bed else [],
             "heaters": [
@@ -182,7 +174,7 @@ class LegacyModel:
                     **targets.get(index, {}),
                 }
                 for index, (current, state) in enumerate(
-                    zip(_items(temps.get("current")), states, strict=False)
+                    zip(items_of(temps.get("current")), states, strict=False)
                 )
             ],
         }

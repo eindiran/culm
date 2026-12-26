@@ -177,7 +177,8 @@ def _index(vendor: Path) -> Mapping[str, Mapping[str, Path]]:
     path = vendor.with_suffix(".json")
     try:
         document = json.loads(path.read_text("utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:
+        # ValueError: text that is not JSON, or not UTF-8.
         raise PrinterError(f"cannot read the preset index {path}: {e}") from e
     index: dict[str, dict[str, Path]] = {kind: {} for kind in _INDEX_LISTS}
     for kind, lists in _INDEX_LISTS.items():
@@ -198,7 +199,7 @@ def _is_file(name: str) -> bool:
 def _read(path: Path) -> dict[str, object]:
     try:
         document = json.loads(path.read_text("utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:
         raise PrinterError(f"cannot read the preset {path}: {e}") from e
     if not isinstance(document, dict):
         raise PrinterError(f"the preset {path} is not a JSON object")
@@ -242,14 +243,16 @@ class Library:
         """
         Files of the saved presets of `kind`, by preset name.
 
-        The name is read from the file. A file that is no preset is left out.
+        The name is read from the file. A file that is no preset is left out. The slicers
+        keep a preset that inherits from none, such as a filament the user made, in `base`.
         """
         found: dict[str, Path] = {}
-        pattern = f"*/{kind}/*.json"
-        for path in sorted(self.saved.expanduser().glob(pattern)) if self.saved else ():
+        root = self.saved.expanduser() if self.saved else None
+        patterns = (f"*/{kind}/base/*.json", f"*/{kind}/*.json")
+        for path in (p for pattern in patterns for p in sorted(root.glob(pattern))) if root else ():
             try:
                 document = json.loads(path.read_text("utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 continue
             match document:
                 case {"name": str(name)}:
@@ -491,6 +494,64 @@ def check_paths(model: Path, output: Path) -> None:
         raise PrinterError(f"{output} is a directory: name the sliced file")
     if output.exists() and output.samefile(model):
         raise PrinterError(f"{output} is the model: the sliced file would replace it")
+
+
+def slice_command(
+    executable: Path,
+    presets: Presets,
+    model: Path,
+    workdir: Path,
+    *,
+    into_3mf: str | None = None,
+) -> list[str]:
+    """
+    The command line with which Bambu Studio or OrcaSlicer slices `model` into `workdir`,
+    where it also writes the merged presets.
+
+    The slicer writes the G-code of each plate, and with `into_3mf` a sliced file of that
+    name with every plate.
+    """
+    files = {kind: workdir / f"{kind}.json" for kind in KINDS}
+    for kind, path in files.items():
+        path.write_text(json.dumps(presets.merged[kind]), encoding="utf-8")
+    # --min-save leaves the mesh out, as the sliced file that the slicer's window exports does.
+    exported = ["--min-save", "--export-3mf", into_3mf] if into_3mf else []
+    return [
+        str(executable),
+        "--curr-bed-type",
+        presets.bed_type,
+        "--load-settings",
+        f"{files['machine']};{files['process']}",
+        "--load-filaments",
+        str(files["filament"]),
+        "--arrange",
+        "1",
+        "--slice",
+        "0",
+        *exported,
+        "--outputdir",
+        str(workdir),
+        str(model.resolve()),
+    ]
+
+
+def plate_count(workdir: Path) -> int:
+    """
+    How many plates the slice in `workdir` takes. Each has a G-code file of its own there.
+    """
+    return len(list(workdir.glob("plate_*.gcode")))
+
+
+def plates_warning(plates: int) -> tuple[str, ...]:
+    """
+    A warning for a `.gcode.3mf` with more than one plate.
+    """
+    if plates <= 1:
+        return ()
+    return (
+        f"the model takes {plates} plates, each a print of its own: the job is plate 1, and "
+        "check and print take another one with --plate",
+    )
 
 
 def run_slicer(
