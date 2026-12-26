@@ -53,6 +53,8 @@ printer and its `backend`, `bambu`, `klipper`, `rrf` or `prusalink`.
   PrusaSlicer (`slicer`: `prusa`). Its presets have other names: take them from
   `list_presets`, name a `process`, and leave out `bed_type`. The bed temperature is the
   filament preset's: ask the user which build plate is on the printer.
+- For a `klipper` printer the user or the config can also choose Bambu Studio (`slicer`:
+  `studio`). Its filament presets have other names than OrcaSlicer's.
 - A slice takes its settings from the printer, process and filament presets. To change one,
   pass as `process` a preset the user saved in the slicer (`saved` of `list_presets`), or
   the path of a `.json` file that holds `name`, `inherits` with the name of a shipped
@@ -82,7 +84,7 @@ printer and its `backend`, `bambu`, `klipper`, `rrf` or `prusalink`.
 | `no camera stream` | `bambu`: ask the user to turn on LAN Only Liveview |
 | `cannot reach` | Ask whether the printer is on, and whether its address has changed |
 | `the connection to the printer is down` | The request was not sent: call the tool again |
-| No OrcaSlicer or PrusaSlicer, or no presets as JSON files | The error names the config key that the user has to set |
+| No slicer, or no presets as JSON files | The error names the config key that the user has to set |
 | PrusaSlicer has no settings, or no printer preset of that name | Ask the user to add the printer in PrusaSlicer's setup wizard |
 | A post-processing script | Ask the user for another process preset, or to slice in PrusaSlicer's window |
 | `unknown key` | A key in the config is misspelled: the message lists the right ones |
@@ -120,5 +122,7 @@ Say which one is needed and wait:
   look at the bed and the print.
 - To slice with OrcaSlicer: `orca_profiles` under `[slicer]`, with the path of
   `resources/profiles` in a checkout of its source at the app's version.
+- `klipper` with Bambu Studio: `slicer = "studio"`, `machine` and `bed_type` in the printer's
+  table.
 - To slice with PrusaSlicer: the printer added in its setup wizard, and `slicer = "prusa"`,
   `machine` and `process` in the printer's table.

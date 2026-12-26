@@ -406,10 +406,3 @@ def test_presets_of_orcaslicer_for_a_bambu_printer_are_bambus_and_the_shared_one
     assert cli.run(["presets", "machine", config]).document["presets"] == ["Bambu One 0.4"]
     filaments = cli.run(["presets", "filament", "--machine=Bambu One 0.4", config])
     assert filaments.document["presets"] == ["Generic PLA @System"]
-
-
-def test_bambu_studio_does_not_slice_for_a_klipper_printer(
-    orca: OrcaSlicer, cube: Path, tmp_path: Path
-) -> None:
-    with pytest.raises(PrinterError, match="with OrcaSlicer or PrusaSlicer only"):
-        cli.run(["slice", str(cube), "--slicer=studio", _config(orca, tmp_path)])

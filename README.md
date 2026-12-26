@@ -12,7 +12,7 @@ Backends:
 | Backend | Printer | Slicer |
 | --- | --- | --- |
 | `bambu` | [Bambu Lab](https://bambulab.com) in LAN Only mode with [Developer Mode](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode) | [Bambu Studio](https://github.com/bambulab/BambuStudio) or [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
-| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
+| `klipper` | [Klipper](https://www.klipper3d.org) behind [Moonraker](https://moonraker.readthedocs.io) | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) or [Bambu Studio](https://github.com/bambulab/BambuStudio) |
 | `rrf` | [RepRapFirmware](https://github.com/Duet3D/RepRapFirmware) 2 or 3 on a Duet or similar board in standalone mode | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
 | `prusalink` | [Prusa](https://www.prusa3d.com) CORE One, MK4, XL or MINI with [PrusaLink](https://help.prusa3d.com/article/prusa-connect-and-prusalink-explained_302608) on | [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) or [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) |
 

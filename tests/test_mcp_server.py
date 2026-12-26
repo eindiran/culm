@@ -16,10 +16,10 @@ from mcp.types import ImageContent, TextContent
 
 from culm import cli
 from culm.backends.bambu.session import PrinterState
-from culm.backends.bambu.slicer import StudioSlicer
 from culm.backends.base import DEFAULT_TIMEOUT_S
 from culm.errors import PrinterError
 from culm.mcp_server import build
+from culm.studio import StudioSlicer
 from fakes import FakeSession, FakeTarget, toml_string
 
 FRAME = b"\xff\xd8 a camera frame"
@@ -255,7 +255,7 @@ def test_a_command_that_cannot_run_is_a_tool_error(common: list[str]) -> None:
     async def body(client: Client) -> None:
         result = await client.call_tool("list_presets", {"kind": "machine"})
         assert result.is_error
-        assert "cannot read the preset index" in _text(result.content[0])
+        assert "set slicer.studio_app in the config" in _text(result.content[0])
         result = await client.call_tool("check_file", {"file": "cube.gcode.3mf"})
         assert result.is_error
         assert "not an absolute path" in _text(result.content[0])

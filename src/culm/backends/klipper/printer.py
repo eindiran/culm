@@ -41,9 +41,9 @@ from culm.backends.base import (
 )
 from culm.backends.gcode import GcodeJob, layer_end, tools_of, words_of
 from culm.backends.gcode_printer import (
-    GCODE_OPTIONS,
     GcodePrinter,
     PollingLink,
+    gcode_options,
     named_commands,
 )
 from culm.backends.klipper.filament import (
@@ -65,6 +65,7 @@ from culm.backends.klipper.moonraker import (
 )
 from culm.errors import PrinterError
 from culm.filament import Filament, FilamentCheck, check, contradiction
+from culm.presets import SLICERS
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -602,8 +603,9 @@ class KlipperPrinter(GcodePrinter):
             Path,
             "file that holds the key the camera at snapshot_url takes in an X-Api-Key header",
         ),
-        *GCODE_OPTIONS,
+        *gcode_options(SLICERS),
     )
+    slicers: ClassVar[tuple[str, ...]] = SLICERS
 
     port: int = DEFAULT_PORT
     https: bool = False

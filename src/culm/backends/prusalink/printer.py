@@ -40,9 +40,9 @@ from culm.backends.base import (
 )
 from culm.backends.gcode import GcodeJob, words_of
 from culm.backends.gcode_printer import (
-    GCODE_OPTIONS,
     GcodePrinter,
     PollingLink,
+    gcode_options,
     named_commands,
 )
 from culm.backends.prusalink.api import DEFAULT_PORT, PrusaLink, RefusedError, read_password
@@ -365,7 +365,7 @@ class PrusaLinkPrinter(GcodePrinter):
     options: ClassVar[tuple[Option, ...]] = (
         Option("port", int, f"PrusaLink's port (default: {DEFAULT_PORT})"),
         Option("password_file", Path, "file that holds the PrusaLink password"),
-        *GCODE_OPTIONS,
+        *gcode_options(),
     )
 
     port: int = DEFAULT_PORT

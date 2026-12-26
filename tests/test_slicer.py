@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from culm import presets
-from culm.backends.bambu.slicer import StudioSlicer
+from culm import cli, presets
 from culm.errors import PrinterError
-from culm.presets import PresetChoice, Presets
-from fakes import fake_program, program_file
+from culm.presets import PresetChoice, Presets, SlicerSettings
+from culm.studio import StudioSlicer
+from fakes import fake_program, program_file, toml_string
 
 PRESETS = {
     "machine/base.json": {
@@ -64,7 +64,8 @@ PRESETS = {
 }
 
 # Stands in for Bambu Studio. It writes what it was given as the sliced file, and fails
-# for the model bad.stl. It needs two plates for many.stl.
+# for the model bad.stl. It needs two plates for many.stl. The G-code of a plate has the
+# comments that culm reads, with what it was given.
 FAKE_STUDIO = """
 import json, os, stat, sys
 from pathlib import Path
@@ -79,9 +80,22 @@ else:
     given = {"machine": machine, "process": process}
     presets = {kind: json.loads(path.read_text()) for kind, path in given.items()}
     sliced = {"args": args, **presets, "pipe": shares_stdin}
-    (outdir / args[args.index("--export-3mf") + 1]).write_text(json.dumps(sliced))
+    machine_name = presets["machine"]["printer_model"]
+    if "--export-3mf" in args:
+        (outdir / args[args.index("--export-3mf") + 1]).write_text(json.dumps(sliced))
+    lines = [
+        "; BambuStudio 02.09.01.70",
+        "; estimated printing time (normal mode) = 15m 14s",
+        "; total filament weight [g] : 3.89",
+        "G28",
+        "; curr_bed_type = " + args[args.index("--curr-bed-type") + 1],
+        "; textured_plate_temp_initial_layer = 60",
+        "; nozzle_temperature_initial_layer = 220",
+        "; filament_type = PLA",
+        "; printer_model = " + machine_name,
+    ]
     for plate in range(1, 3 if args[-1].endswith("many.stl") else 2):
-        (outdir / f"plate_{plate}.gcode").write_text("G28")
+        (outdir / f"plate_{plate}.gcode").write_text("\\n".join(lines) + "\\n")
 (outdir / "result.json").write_text(json.dumps(result))
 """
 
@@ -116,6 +130,8 @@ def settings_for(
         studio_app / "profiles",
         studio_app.parent / "saved",
         PresetChoice(filament=filament, **chosen),
+        vendor="BBL",
+        into_3mf=True,
     )
 
 
@@ -339,3 +355,107 @@ def test_a_slice_with_a_custom_preset_hands_bambu_studio_the_merged_file(
     assert report.presets.changes == {"process": {"wall_loops": "4"}}
     assert (given["name"], given["wall_loops"], given["inherits"]) == ("Standard thick", "4", "")
     assert given["compatible_printers"] == ["Printer 0.4"]
+
+
+@pytest.fixture
+def klipper(studio_app: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """
+    A config for a Klipper printer, with a second vendor's presets in the fake Bambu Studio.
+    Its printer preset names no build plate.
+    """
+    vendor = studio_app / "profiles" / "Acme"
+    given = {
+        "machine": {
+            "name": "Acme One 0.4",
+            "printer_model": "Acme One",
+            "default_print_profile": "Standard",
+        },
+        "process": {"name": "Standard", "compatible_printers": ["Acme One 0.4"]},
+        "filament": {"name": "Generic PLA @Acme", "compatible_printers": ["Acme One 0.4"]},
+    }
+    index = {}
+    for kind, preset in given.items():
+        path = vendor / kind / "one.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"instantiation": "true", **preset}), encoding="utf-8")
+        index[f"{kind}_list"] = [{"name": preset["name"], "sub_path": f"{kind}/one.json"}]
+    vendor.with_suffix(".json").write_text(json.dumps(index), encoding="utf-8")
+
+    def installed(_settings: SlicerSettings, choice: PresetChoice) -> StudioSlicer:
+        own = settings_for(studio_app)
+        return StudioSlicer(own.executable, own.profiles, own.saved_presets, choice)
+
+    monkeypatch.setattr(StudioSlicer, "installed", installed)
+    config = studio_app.parent / "config.toml"
+    config.write_text(
+        '[printers.voron]\nbackend = "klipper"\nhost = "printer.test"\nslicer = "studio"\n'
+        'machine = "Acme One 0.4"\nfilament = "Generic PLA @Acme"\n',
+        encoding="utf-8",
+    )
+    return config
+
+
+def test_bambu_studio_writes_gcode_for_a_klipper_printer(klipper: Path, tmp_path: Path) -> None:
+    model = tmp_path / "cube.stl"
+    model.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
+    argv = ["slice", str(model), f"--config={klipper}"]
+    with pytest.raises(PrinterError, match="names no default build plate: pass --bed-type"):
+        cli.run(argv)
+    result = cli.run([*argv, "--bed-type=Textured PEI Plate"])
+    assert (result.code, result.document["problems"]) == (0, [])
+    assert result.document["slicer"] == "Bambu Studio"
+    assert result.document["output"] == str(tmp_path / "cube.gcode")
+    assert result.document["warnings"] == ["thin walls"]
+    # Both vendors have a process preset named Standard: the printer preset's vendor counts.
+    assert result.document["presets"] == {
+        "machine": "Acme One 0.4",
+        "process": "Standard",
+        "filament": "Generic PLA @Acme",
+    }
+    job = result.document["job"]
+    assert isinstance(job, dict)
+    assert (job["printer_model"], job["filament_types"]) == ("Acme One", ["PLA"])
+    assert (job["nozzle_temperature"], job["bed_temperature"]) == (220, 60)
+
+
+def test_bambu_studio_writes_no_gcode_file_for_several_plates(
+    klipper: Path, tmp_path: Path
+) -> None:
+    model = tmp_path / "many.stl"
+    model.write_text("solid cube\nendsolid cube\n", encoding="utf-8")
+    argv = ["slice", str(model), "--bed-type=Textured PEI Plate", f"--config={klipper}"]
+    with pytest.raises(PrinterError, match=r"takes 2 plates, and a \.gcode holds one"):
+        cli.run(argv)
+    assert not (tmp_path / "many.gcode").exists()
+
+
+def test_bambu_studio_lists_every_vendors_presets_for_a_klipper_printer(klipper: Path) -> None:
+    listed = cli.run(["presets", "machine", f"--config={klipper}"])
+    assert listed.document["presets"] == ["Acme One 0.4", "Printer 0.4"]
+    filaments = cli.run(["presets", "filament", "--machine=Acme One 0.4", f"--config={klipper}"])
+    assert filaments.document["presets"] == ["Generic PLA @Acme"]
+
+
+def test_a_bambu_studio_that_is_not_there_names_its_config_key(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[printers.voron]\nbackend = "klipper"\nhost = "printer.test"\n'
+        f"[slicer]\nstudio_app = {toml_string(tmp_path / 'No Studio.app')}\n",
+        encoding="utf-8",
+    )
+    argv = ["presets", "machine", "--slicer=studio", f"--config={config}"]
+    with pytest.raises(PrinterError, match=r"No Studio\.app.*set slicer\.studio_app"):
+        cli.run(argv)
+
+
+@pytest.mark.parametrize("backend", ["rrf", "prusalink"])
+def test_bambu_studio_slices_for_no_other_firmware(backend: str, tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    table = f'[printers.one]\nbackend = "{backend}"\nhost = "printer.test"\n'
+    config.write_text(table, encoding="utf-8")
+    argv = ["presets", "machine", f"--config={config}"]
+    with pytest.raises(PrinterError, match=f"a {backend} printer must be one of orca, prusa$"):
+        cli.run([*argv, "--slicer=studio"])
+    config.write_text(f'{table}slicer = "studio"\n', encoding="utf-8")
+    with pytest.raises(PrinterError, match=r"one\.slicer must be one of orca, prusa$"):
+        cli.run(argv)

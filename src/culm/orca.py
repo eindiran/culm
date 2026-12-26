@@ -25,6 +25,7 @@ from culm.presets import (
     ListedPresets,
     PresetChoice,
     SliceReport,
+    check_one_plate,
     check_paths,
     list_presets,
     move_sliced,
@@ -33,6 +34,7 @@ from culm.presets import (
     resolve,
     run_slicer,
     slice_command,
+    vendor_directories,
 )
 
 if TYPE_CHECKING:
@@ -114,14 +116,10 @@ class OrcaSlicer:
 
     def _vendors(self) -> tuple[Path, ...]:
         root = self.profiles.expanduser()
-        # The directory also holds JSON files that index no vendor's presets.
         vendors = tuple(
-            sorted(
-                vendor
-                for index in root.glob("*.json")
-                if (vendor := index.with_suffix("")).is_dir()
-                and (self.vendor in (None, vendor.name) or vendor.name == _SHARED_FILAMENTS)
-            )
+            vendor
+            for vendor in vendor_directories(root)
+            if self.vendor in (None, vendor.name) or vendor.name == _SHARED_FILAMENTS
         )
         if not vendors:
             if not self.executable.expanduser().is_file():
@@ -181,11 +179,8 @@ class OrcaSlicer:
             if done.returncode != 0 or not sliced.is_file():
                 raise PrinterError(_failure(done))
             plates = plate_count(workdir)
-            if plates > 1 and not self.into_3mf:
-                raise PrinterError(
-                    f"the model takes {plates} plates, and a .gcode holds one: slice fewer of "
-                    "its parts at a time"
-                )
+            if not self.into_3mf:
+                check_one_plate(plates)
             warnings = (*plates_warning(plates), *_warnings(sliced)) if self.into_3mf else ()
             move_sliced(sliced, output)
         return SliceReport(output, presets, warnings)

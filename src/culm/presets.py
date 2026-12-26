@@ -189,6 +189,20 @@ def _index(vendor: Path) -> Mapping[str, Mapping[str, Path]]:
     return index
 
 
+def vendor_directories(profiles: Path) -> tuple[Path, ...]:
+    """
+    The vendor directories in a slicer's directory of shipped presets, in order.
+    """
+    # The directory also holds JSON files that index no vendor's presets.
+    return tuple(
+        sorted(
+            vendor
+            for index in profiles.expanduser().glob("*.json")
+            if (vendor := index.with_suffix("")).is_dir()
+        )
+    )
+
+
 def _is_file(name: str) -> bool:
     """
     Whether `name` names a preset by the path of its file.
@@ -540,6 +554,17 @@ def plate_count(workdir: Path) -> int:
     How many plates the slice in `workdir` takes. Each has a G-code file of its own there.
     """
     return len(list(workdir.glob("plate_*.gcode")))
+
+
+def check_one_plate(plates: int) -> None:
+    """
+    Raise `PrinterError` when a slice into a `.gcode` takes more than one plate.
+    """
+    if plates > 1:
+        raise PrinterError(
+            f"the model takes {plates} plates, and a .gcode holds one: slice fewer of "
+            "its parts at a time"
+        )
 
 
 def plates_warning(plates: int) -> tuple[str, ...]:

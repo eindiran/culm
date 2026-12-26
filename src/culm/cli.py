@@ -845,8 +845,8 @@ def _parser(
             "--slicer",
             choices=SLICERS,
             help="Bambu Studio, OrcaSlicer or PrusaSlicer. A Bambu printer takes studio or orca "
-            "(default: the config's bambu_slicer, or else studio), any other printer orca or "
-            "prusa (default: the slicer in its table, or else orca)",
+            "(default: the config's bambu_slicer, or else studio), a Klipper printer any of them, "
+            "and any other printer orca or prusa (default: the slicer in its table, or else orca)",
         )
 
     add("printers", printers_command, "List the printers of the config.", local=True)
