@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 # What a material's name starts with: PLA of PLA-CF and of `PLA Silk`, PA6 of PA6-GF.
 _BASE = re.compile(r"[A-Z]+\d*")
+# Another name of the same material: PrusaSlicer and Prusa's printers call TPU FLEX.
+_ALIASES = {"FLEX": "TPU"}
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # The keys OrcaSlicer and Bambu Studio write the first layer's bed temperature under, by
 # the build plate of `curr_bed_type`.
@@ -131,7 +133,7 @@ def base_material(name: str) -> str | None:
     does not start with a letter.
     """
     found = _BASE.match(name.strip().upper())
-    return found.group() if found else None
+    return _ALIASES.get(found.group(), found.group()) if found else None
 
 
 def compare(sliced_for: Sequence[str], loaded: Filament) -> FilamentCheck:

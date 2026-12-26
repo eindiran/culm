@@ -1,7 +1,7 @@
 {
   "name": "culm",
   "displayName": "culm",
-  "description": "Drive a Bambu Lab, Klipper or RepRapFirmware 3D printer on the LAN: slice STL/3MF models with Bambu Studio, OrcaSlicer or PrusaSlicer, check and start prints, monitor jobs, and capture camera snapshots.",
+  "description": "Drive a Bambu Lab, Klipper, RepRapFirmware or Prusa 3D printer on the LAN: slice STL/3MF models with Bambu Studio, OrcaSlicer or PrusaSlicer, check and start prints, monitor jobs, and capture camera snapshots.",
   "author": {
     "name": "eindiran",
     "url": "https://github.com/eindiran"
