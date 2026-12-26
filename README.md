@@ -35,5 +35,5 @@ JSON document with `ok` (true where the CLI exits 0). Both require `culm` on `PA
 
 ## Docs
 
-- [Setup](https://github.com/eindiran/culm/blob/master/docs/setup.md): what each backend needs
+- [Setup](https://github.com/eindiran/culm/blob/master/docs/setup.md)
 - [Commands](https://github.com/eindiran/culm/blob/master/docs/commands.md)
